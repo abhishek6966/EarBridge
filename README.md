@@ -16,7 +16,7 @@ No install needed. It runs in your phone browser.
 2. Tap **Share, then Add to Home Screen** to keep it like an app.
 3. Pair your earbuds, then open EarBridge.
 4. Pick your **deaf ear**, tick the earbuds box, tap **Start listening**.
-5. In the Microphone list choose the **phone's own microphone**, not your earbuds.
+5. EarBridge picks the **phone's own microphone** when it can. If a warning says AirPods or Bluetooth is the microphone, change it to the phone mic before raising boost.
 6. Keep the screen on. Start with low volume and raise it slowly.
 
 
@@ -53,9 +53,9 @@ flowchart LR
   A --> E
 ```
 
-- **Phone mic on purpose.** The browser's own echo cancellation stays off. Turning it on puts the phone into a call path, which often switches to the earbud microphone (the wrong ear) and to low-quality Bluetooth. Echo that leaks from the earbuds back into the phone mic is removed in the app instead.
-- **Speech cleanup** tracks steady background noise on each frequency and turns those parts down. While someone is talking it holds that noise estimate still, so the voice is not learned as noise and then deleted. Between phrases it turns the leftover noise down further. It also lines the microphone up with the sound just played into the earbuds and turns down the delayed copy that leaks back in. A notch catches a squeal if feedback starts. Start at 5 out of 10. Very high settings can make voices sound thin.
-- **Boost** changes smoothly, then a limiter only turns loud peaks down. It does not add the makeup gain that was lifting background noise back up. If sound stays loud, the app lowers the volume by itself.
+- **Phone mic on purpose.** The browser's own echo cancellation stays off. Turning it on puts the phone into a call path, which often switches to the earbud microphone (the wrong ear) and to low-quality Bluetooth. EarBridge prefers the built-in mic and warns if an AirPods or Bluetooth mic is still the one that is live. Echo that leaks from the earbuds back into the phone mic is removed in the app instead.
+- **Speech cleanup** runs a small on-device neural model (RNNoise) that keeps human speech and turns down fans, traffic, room rumble, and other noise, including while someone is talking. It does not need a network connection. If that model cannot start, the page falls back to the built-in spectral cleanup. A notch catches a squeal if feedback starts, and the cut stays down instead of bouncing back every second. Start at 5 out of 10.
+- **Boost** changes smoothly, then a limiter only turns loud peaks down. It does not add makeup gain that lifts the noise floor. If a leak runs away at a high boost, the app holds a lower gain. It does not ramp straight back up into the same loop. With an earbud microphone still selected, effective boost is capped so full slider travel cannot howl.
 - **Calls and notifications** can pause the microphone. EarBridge watches for this and resumes on its own. If the phone refuses, an orange **Tap to resume** button appears.
 - **Find the voice** solves the hardest part of hearing with one ear: knowing where a sound comes from. Hold the phone upright at your chest and turn slowly in a full circle while the person talks. Your body blocks a little of the voice when the phone faces away, so the app records loudness by compass heading and finds the loudest direction. It then shows an arrow, tells you left or right with a clock position, warns when the voice is on your deaf side, and plays two quick ticks in your good ear when you face it. Run it again if the person moves.
 - **Deaf-side alert** compares loudness on the phone's two mic channels. You calibrate once by clapping on your deaf side. It only works if the browser gives a real two-channel mic.
@@ -85,6 +85,8 @@ No web page can capture other apps' audio. Use the phone's system setting instea
 ```
 index.html         the page
 nr-core.js         live speech cleanup, echo control, and limiter
+mic-pref.js        prefers the phone mic over an earbud mic
+rnnoise/           on-device RNNoise speech model (no SharedArrayBuffer)
 architecture.svg   the overview illustration
 README.md          this file
 ```

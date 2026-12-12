@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { Enhancer } = require('../nr-core.js');
+const { Enhancer, createGainGuard, updateGainGuard } = require('../nr-core.js');
+const { preferInputDevice, isBluetoothMicLabel } = require('../mic-pref.js');
 
 const SR = 48000;
 
@@ -310,10 +311,193 @@ test('page scripts parse and the capture path stays off call processing', () => 
   const ids = [
     'flash', 'hs', 'pill', 'bl', 'br', 'lvl', 'ring', 'arrow', 'go', 'side',
     'hp', 'stat', 'err', 'force', 'gain', 'gv', 'voice', 'nr', 'nv', 'find',
-    'fstat', 'dir', 'tick', 'cal', 'test', 'dstat', 'mic', 'sys'
+    'fstat', 'dir', 'tick', 'cal', 'test', 'dstat', 'mic', 'micwarn', 'sys'
   ];
   for (const id of ids) {
     assert.match(html, new RegExp('id="' + id + '"'), 'missing #' + id);
   }
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'nr-core.js'), 'utf8'), { filename: 'nr-core.js' });
+  new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'mic-pref.js'), 'utf8'), { filename: 'mic-pref.js' });
+});
+
+function closedLoop(opts) {
+  const e = makeEnhancer({
+    strength: opts.strength,
+    gainDb: 24,
+    echo: true,
+    howl: true
+  });
+  e.linGain = Math.pow(10, 24 / 20);
+  if (opts.bt) e.btMic = true;
+  if (opts.neural) e.attachNeural(opts.neural);
+  const seconds = opts.seconds || 7;
+  const n = Math.floor(SR * seconds);
+  const noise = pink(n, opts.seed, opts.noise === undefined ? 0.02 : opts.noise);
+  const delayN = Math.round(opts.delayMs / 1000 * SR);
+  const out = new Float32Array(n);
+  const block = 128;
+  const ib = new Float32Array(block);
+  const ob = new Float32Array(block);
+  const env = [];
+  let acc = 0;
+  let count = 0;
+  const hop = Math.floor(SR * 0.25);
+  for (let i = 0; i < n; i += block) {
+    const len = Math.min(block, n - i);
+    for (let j = 0; j < len; j++) {
+      const k = i + j;
+      const leak = k >= delayN ? out[k - delayN] * opts.coupling : 0;
+      ib[j] = noise[k] + leak;
+    }
+    e.process(ib.subarray(0, len), ob.subarray(0, len), null, null);
+    for (let j = 0; j < len; j++) {
+      out[i + j] = ob[j];
+      acc += ob[j] * ob[j];
+      count++;
+      if (count === hop) {
+        env.push(Math.sqrt(acc / count));
+        acc = 0;
+        count = 0;
+      }
+    }
+  }
+  const late = env.slice(4);
+  let cycles = 0;
+  let sawHi = false;
+  let sawLo = false;
+  for (let i = 0; i < late.length; i++) {
+    const v = late[i];
+    if (v > 0.12) {
+      if (sawLo) { cycles++; sawLo = false; }
+      sawHi = true;
+    } else if (v < 0.05 && sawHi) sawLo = true;
+  }
+  const tail = env.slice(Math.max(0, env.length - 6));
+  let tailMax = 0;
+  let tailMin = 1;
+  for (let i = 0; i < tail.length; i++) {
+    if (tail[i] > tailMax) tailMax = tail[i];
+    if (tail[i] < tailMin) tailMin = tail[i];
+  }
+  return { cycles, tailMax, tailMin };
+}
+
+test('max boost with delayed acoustic leak does not pendulum', () => {
+  const cases = [
+    { strength: 8, seed: 2, delayMs: 200, coupling: 0.25 },
+    { strength: 8, seed: 4, delayMs: 8, coupling: 0.45 },
+    { strength: 6, seed: 5, delayMs: 220, coupling: 0.3, bt: true },
+    { strength: 5, seed: 6, delayMs: 180, coupling: 0.2, noise: 0.01 },
+    { strength: 8, seed: 9, delayMs: 160, coupling: 0.18 }
+  ];
+  for (const c of cases) {
+    const r = closedLoop(c);
+    assert.ok(r.cycles === 0, JSON.stringify(c) + ' cycles ' + r.cycles);
+    assert.ok(r.tailMax < 0.08, JSON.stringify(c) + ' tail ' + r.tailMax.toFixed(3));
+    assert.ok(r.tailMax < r.tailMin * 4 + 0.02, JSON.stringify(c) + ' swing ' + r.tailMin.toFixed(3) + ' ' + r.tailMax.toFixed(3));
+  }
+});
+
+test('output gain guard stays latched instead of restoring every second', () => {
+  const g = createGainGuard();
+  let t = 0;
+  for (let i = 0; i < 20; i++) { updateGainGuard(g, 0.3, t, 0.05); t += 50; }
+  assert.ok(g.duck < 0.8, 'duck ' + g.duck);
+  const held = g.duck;
+  for (let i = 0; i < 30; i++) { updateGainGuard(g, 0.01, t, 0.05); t += 50; }
+  assert.ok(g.duck <= held + 0.02, 'recovered to ' + g.duck + ' from ' + held);
+  const before = g.duck;
+  for (let i = 0; i < 16; i++) { updateGainGuard(g, 0.28, t, 0.05); t += 50; }
+  assert.ok(g.duck <= before + 1e-9, 'rose to ' + g.duck);
+});
+
+test('phone microphone is preferred over AirPods', () => {
+  const devices = [
+    { kind: 'audioinput', deviceId: 'bt', label: 'AirPods Pro' },
+    { kind: 'audioinput', deviceId: 'phone', label: 'iPhone Microphone' },
+    { kind: 'audiooutput', deviceId: 'spk', label: 'AirPods Pro' }
+  ];
+  assert.equal(preferInputDevice(devices).deviceId, 'phone');
+  assert.equal(isBluetoothMicLabel('AirPods'), true);
+  assert.equal(isBluetoothMicLabel('Bluetooth Headset'), true);
+  assert.equal(isBluetoothMicLabel('iPhone Microphone'), false);
+  assert.equal(isBluetoothMicLabel('Built-in Microphone'), false);
+  const android = preferInputDevice([
+    { kind: 'audioinput', deviceId: 'buds', label: 'Galaxy Buds' },
+    { kind: 'audioinput', deviceId: 'handset', label: 'Built-in Microphone' }
+  ]);
+  assert.equal(android.deviceId, 'handset');
+});
+
+test('GitHub Pages build does not need SharedArrayBuffer and uses relative assets', () => {
+  const root = path.join(__dirname, '..');
+  const names = ['index.html', 'nr-core.js', 'mic-pref.js', 'rnnoise/rnnoise.js'];
+  for (const name of names) {
+    const text = fs.readFileSync(path.join(root, name), 'utf8');
+    assert.equal(text.includes('SharedArrayBuffer'), false, name);
+    assert.equal(text.includes('crossOriginIsolated'), false, name);
+  }
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /new URL\('rnnoise\/rnnoise\.wasm', document\.baseURI\)/);
+  assert.match(html, /new URL\('rnnoise\/rnnoise\.js', document\.baseURI\)/);
+  assert.match(html, /new URL\('nr-core\.js', document\.baseURI\)/);
+  assert.match(html, /updateGainGuard/);
+  assert.equal(html.includes('dt * 0.1'), false);
+  assert.equal(/https?:\/\/(cdn\.|unpkg\.|jsdelivr\.)/.test(html), false);
+  const wasm = fs.readFileSync(path.join(root, 'rnnoise/rnnoise.wasm'));
+  assert.equal(wasm[0], 0x00);
+  assert.equal(wasm[1], 0x61);
+  assert.equal(wasm[2], 0x73);
+  assert.equal(wasm[3], 0x6d);
+  const glue = fs.readFileSync(path.join(root, 'rnnoise/rnnoise.js'), 'utf8');
+  new vm.Script(glue, { filename: 'rnnoise.js' });
+});
+
+test('neural cleanup rejects noise and keeps speech', async () => {
+  const create = require('../rnnoise/rnnoise.js');
+  const wasm = fs.readFileSync(path.join(__dirname, '..', 'rnnoise/rnnoise.wasm'));
+  const mod = create({ wasmBinary: wasm });
+  assert.equal(typeof mod._rnnoise_process_frame, 'function');
+
+  const n = Math.floor(SR * 2.4);
+  const noise = pink(n, 4, 0.03);
+  for (let i = 0; i < n; i++) {
+    const burst = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin((2 * Math.PI * 3 * i) / SR));
+    noise[i] *= burst;
+  }
+  const speech = speechLike(n, SR, 0.05);
+  const start = Math.floor(0.7 * SR);
+  const mixed = new Float32Array(n);
+  for (let i = 0; i < n; i++) mixed[i] = noise[i] + (i >= start ? speech[i] : 0);
+
+  const e = makeEnhancer({ strength: 8, gainDb: 0, echo: false, howl: true });
+  assert.equal(e.attachNeural(mod), true);
+  const out = processBlocks(e, mixed);
+
+  const n0 = Math.floor(0.25 * SR);
+  const n1 = Math.floor(0.55 * SR);
+  const noiseDrop = db(rms(noise, n0, n1)) - db(rms(out, n0, n1));
+  assert.ok(noiseDrop > 20, 'noise drop dB ' + noiseDrop.toFixed(1));
+
+  const a0 = Math.floor(1.35 * SR);
+  const a1 = Math.floor(2.2 * SR);
+  let best = 0;
+  let bestLag = 0;
+  for (let lag = 1400; lag <= 3200; lag += 20) {
+    const c = corrAt(out, speech, lag, a0, a1);
+    if (c > best) { best = c; bestLag = lag; }
+  }
+  let fine = best;
+  for (let lag = bestLag - 30; lag <= bestLag + 30; lag++) {
+    const c = corrAt(out, speech, lag, a0, a1);
+    if (c > fine) fine = c;
+  }
+  assert.ok(fine > 0.8, 'speech corr ' + fine.toFixed(3));
+  const active = rms(out, a0, a1);
+  const pause = rms(out, n0, n1);
+  assert.ok(active > pause * 8, 'active ' + active.toFixed(4) + ' pause ' + pause.toFixed(5));
+
+  const leak = closedLoop({ strength: 8, seed: 2, delayMs: 200, coupling: 0.25, neural: mod, seconds: 5 });
+  assert.equal(leak.cycles, 0);
+  assert.ok(leak.tailMax < 0.02, 'neural leak tail ' + leak.tailMax.toFixed(4));
 });

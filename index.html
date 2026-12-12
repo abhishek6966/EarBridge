@@ -259,6 +259,7 @@
     margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--info-bg);
     color: var(--ink); font-weight: 700; font-size: 15px; line-height: 1.35;
   }
+  #micwarn { background: var(--warn-bg); }
   .field { display: grid; gap: 8px; font-size: 15px; font-weight: 700; }
   select {
     width: 100%; min-height: 52px; padding: 12px 42px 12px 14px; border-radius: 14px;
@@ -531,6 +532,7 @@
         <summary><span class="sum"><strong>Microphone and filter</strong><small>Use the phone mic, not your earbuds.</small></span></summary>
         <div class="in">
           <p class="callout">Pick the phone's microphone, not your earbuds. Earbud mics make sound worse.</p>
+          <p id="micwarn" class="callout" hidden>AirPods or a Bluetooth microphone is on. That mic sits next to the earbud speaker, so sound loops back on itself. Choose the phone microphone.</p>
           <label class="field" for="mic">Microphone
             <select id="mic"><option value="">Default (start once to list)</option></select>
           </label>
@@ -554,9 +556,11 @@
 </div>
 <noscript><p class="callout" style="margin:16px">EarBridge needs JavaScript to listen through the microphone.</p></noscript>
 
+<script src="mic-pref.js"></script>
+<script src="nr-core.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-let deafLeft = true, running = false, busy = false, needTap = false;
+let deafLeft = true, running = false, busy = false, needTap = false, micTouched = false;
 let ctx, stream, wake, raf, watchTimer, nrURL;
 let n = {};
 let hpOverride = false, hpMode = '', lastHpCheck = 0;
@@ -629,7 +633,12 @@ function limiterCurve() {
 }
 function pushDSP() {
   if (n.nr && n.nr.port) {
-    n.nr.port.postMessage({ strength: +$('nr').value, gainDb: +$('gain').value, duck: n.duck || 1 });
+    n.nr.port.postMessage({
+      strength: +$('nr').value,
+      gainDb: +$('gain').value,
+      duck: n.duck || 1,
+      btMic: !!n.btMic
+    });
     return;
   }
   if (n.boost && ctx) n.boost.gain.setTargetAtTime(dbToGain(+$('gain').value) * (n.duck || 1), ctx.currentTime, 0.05);
@@ -679,6 +688,48 @@ async function getStream(deviceId) {
   throw last;
 }
 
+function showMicWarn(on, label) {
+  const el = $('micwarn');
+  if (!el) return;
+  el.hidden = !on;
+  if (on) {
+    const name = label ? ' (' + label + ')' : '';
+    el.textContent = 'AirPods or a Bluetooth microphone is on' + name + '. That mic sits next to the earbud speaker, so sound loops: a loud burst, then silence, then another burst. Choose the phone microphone in the list below.';
+  }
+}
+
+async function openPreferredMic() {
+  let list = await fillMics();
+  let id = '';
+  if (micTouched && $('mic').value) id = $('mic').value;
+  else if (list.some(d => d.label)) {
+    const best = preferInputDevice(list);
+    if (best && best.deviceId && !isBluetoothMicLabel(best.label)) id = best.deviceId;
+  }
+  let opened = await getStream(id || null);
+  list = await fillMics();
+  const track = opened.getAudioTracks()[0];
+  const curId = (track.getSettings && track.getSettings().deviceId) || '';
+  const cur = list.find(d => d.deviceId === curId);
+  const curLabel = (cur && cur.label) || track.label || '';
+  if (!micTouched && isBluetoothMicLabel(curLabel)) {
+    const phone = preferInputDevice(list);
+    if (phone && phone.deviceId && phone.deviceId !== curId && !isBluetoothMicLabel(phone.label)) {
+      opened.getTracks().forEach(t => t.stop());
+      opened = await getStream(phone.deviceId);
+      $('mic').value = phone.deviceId;
+    } else if (curId) $('mic').value = curId;
+  } else if (curId && !micTouched) $('mic').value = curId;
+  const active = opened.getAudioTracks()[0];
+  const activeId = (active.getSettings && active.getSettings().deviceId) || '';
+  const listed = await fillMics();
+  const activeDev = listed.find(d => d.deviceId === activeId);
+  const activeLabel = (activeDev && activeDev.label) || active.label || '';
+  const btMic = isBluetoothMicLabel(activeLabel);
+  showMicWarn(btMic, activeLabel);
+  return { stream: opened, btMic: btMic, label: activeLabel };
+}
+
 async function fillMics() {
   const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
   const sel = $('mic'), cur = sel.value;
@@ -723,16 +774,9 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
 async function build() {
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   await ctx.resume();
-  stream = await getStream($('mic').value || null);
-  const mics = await fillMics();
-  if (!$('mic').value) {
-    const phone = mics.find(m => /iphone|built-in/i.test(m.label));
-    if (phone && stream.getAudioTracks()[0].getSettings().deviceId !== phone.deviceId) {
-      stream.getTracks().forEach(t => t.stop());
-      stream = await getStream(phone.deviceId);
-      $('mic').value = phone.deviceId;
-    }
-  }
+  const openedMic = await openPreferredMic();
+  stream = openedMic.stream;
+  const btMic = openedMic.btMic;
   if (!hpOverride) {
     const st = await detectEarbuds();
     if (st !== 'yes') { const er = new Error('No earbuds'); er.name = 'NoEarbuds'; er.state = st === 'no' ? 'no' : 'unsure'; throw er; }
@@ -773,12 +817,21 @@ async function build() {
   n.ch1.connect(n.hp);
 
   let workletOk = false;
+  let wasmBinary = null;
   try {
-    if (!nrURL) {
-      const res = await fetch('nr-core.js');
-      if (!res.ok) throw new Error('missing nr-core.js');
-      nrURL = URL.createObjectURL(new Blob([await res.text()], { type: 'application/javascript' }));
-    }
+    let glue = '';
+    const coreRes = await fetch(new URL('nr-core.js', document.baseURI));
+    if (!coreRes.ok) throw new Error('missing nr-core.js');
+    try {
+      const glueRes = await fetch(new URL('rnnoise/rnnoise.js', document.baseURI));
+      const wasmRes = await fetch(new URL('rnnoise/rnnoise.wasm', document.baseURI));
+      if (glueRes.ok && wasmRes.ok) {
+        glue = await glueRes.text();
+        wasmBinary = await wasmRes.arrayBuffer();
+      }
+    } catch (e) { wasmBinary = null; glue = ''; }
+    if (nrURL) URL.revokeObjectURL(nrURL);
+    nrURL = URL.createObjectURL(new Blob([(glue ? glue + '\n' : '') + await coreRes.text()], { type: 'application/javascript' }));
     await ctx.audioWorklet.addModule(nrURL);
     const procOpts = { channelCount: 1, channelCountMode: 'explicit', numberOfInputs: 1 };
     try {
@@ -792,22 +845,25 @@ async function build() {
       }, procOpts));
     }
     n.nr.port.onmessage = function (ev) {
-      if (!ev.data || !ev.data.howl || !running) return;
-      const now = performance.now();
-      if (!n.howlHits) n.howlHits = [];
-      n.howlHits.push(now);
-      let i = 0;
-      while (i < n.howlHits.length && now - n.howlHits[i] > 2000) i++;
-      if (i) n.howlHits.splice(0, i);
-      if (n.howlHits.length >= 3) {
-        n.duck = Math.max(0.4, (n.duck || 1) * 0.72);
-        n.holdUntil = now + 5000;
-        n.duckMsgUntil = now + 3500;
-        n.lastTg = -1;
-        setStat('Volume lowered to stop a squeal. Move the phone slightly away from your earbuds.');
-        pushDSP();
+      const data = ev.data || {};
+      if (data.neural === 0) {
+        $('err').textContent = 'Neural speech isolation did not start in this browser. Listening continues with the built-in cleanup.';
       }
+      if (!data.howl || !running) return;
+      const now = performance.now();
+      if (!n.guard) n.guard = createGainGuard();
+      n.duck = noteGainHowl(n.guard, now);
+      n.holdUntil = n.guard.holdUntil;
+      n.duckMsgUntil = now + 3500;
+      n.lastTg = -1;
+      if (n.duck < 0.98) setStat('Volume lowered to stop a squeal. Move the phone slightly away from your earbuds.');
+      pushDSP();
     };
+    n.btMic = !!btMic;
+    if (wasmBinary) {
+      try { n.nr.port.postMessage({ wasm: wasmBinary, btMic: !!btMic }, [wasmBinary]); }
+      catch (e) { n.nr.port.postMessage({ btMic: !!btMic }); }
+    } else n.nr.port.postMessage({ btMic: !!btMic });
     workletOk = true;
   } catch (e) {
     n.boost = asMono(ctx.createGain());
@@ -864,7 +920,9 @@ async function build() {
   n.floor = null; n.last = performance.now();
   n.loud = false; n.lastLoud = 0; n.pendingAt = 0; n.lastCue = 0; n.ild = 0;
   n.calUntil = 0; n.calSum = 0; n.calN = 0;
+  n.guard = createGainGuard();
   n.duck = 1; n.hot = 0; n.duckMsgUntil = 0; n.holdUntil = 0; n.lastTg = -1;
+  n.btMic = !!btMic;
   n.pickUntil = performance.now() + 600; n.sumL = 0; n.sumR = 0; n.pickN = 0;
 
   setSide(deafLeft); applyAudio();
@@ -999,14 +1057,16 @@ function loop() {
   const outRms = rms(bA);
   $('lvl').style.width = (outRms > 0.002 ? Math.min(100, 38 + outRms * 420) : 0) + '%';
 
-  // Backstop for a loud sustained howl the notch did not catch.
-  // Short peaks are limited inside the enhancer and do not move this gain.
-  if (outRms > 0.2) n.hot += dt; else n.hot = Math.max(0, n.hot - dt * 2);
-  if (n.hot > 0.45) {
-    n.duck = Math.max(0.25, n.duck * 0.6); n.hot = 0;
-    n.holdUntil = now + 8000; n.duckMsgUntil = now + 3000;
+  // Backstop for a loud sustained howl the processor did not already hold down.
+  // The cut stays latched. It does not walk back up every second.
+  if (!n.guard) n.guard = createGainGuard();
+  const ducked = updateGainGuard(n.guard, outRms, now, dt);
+  if (ducked < n.duck - 0.02) {
+    n.duckMsgUntil = now + 3000;
     setStat('Volume lowered automatically. If you hear squealing, move the phone away from the earbuds.');
-  } else if (now > n.holdUntil) n.duck = Math.min(1, n.duck + dt * 0.1);
+  }
+  n.duck = ducked;
+  n.holdUntil = n.guard.holdUntil;
   if (n.duckMsgUntil && now > n.duckMsgUntil) { n.duckMsgUntil = 0; if ($('stat').textContent.indexOf('Volume lowered') === 0) setStat(''); }
   const tg = dbToGain(+$('gain').value) * n.duck;
   if (Math.abs(tg - n.lastTg) > 1e-3) { pushDSP(); n.lastTg = tg; }
@@ -1179,6 +1239,10 @@ function findStep(above, now) {
   if (a < 15 && now - find.lastAlign > 1500) { find.lastAlign = now; beep(2400, 2); }
 }
 
+$('mic').addEventListener('change', () => {
+  micTouched = true;
+  if (running && !busy) recover();
+});
 $('force').onclick = () => { hpOverride = true; $('force').hidden = true; start(); };
 $('go').onclick = async () => {
   if (needTap) { needTap = false; return recover(); }
