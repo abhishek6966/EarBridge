@@ -158,14 +158,14 @@
     <div class="grp">
       <div class="head"><label for="gain">Volume boost</label><output class="val">+<span id="gv">12</span> dB</output></div>
       <input type="range" id="gain" min="0" max="24" step="1" value="12">
-      <p class="hint">Above +18 dB adds hiss. Moving the phone closer to the speaker sounds better than a huge boost.</p>
+      <p class="hint">Above +18 dB also raises whatever noise is left. Moving the phone closer to the person works better than a huge boost.</p>
       <label class="tog"><input type="checkbox" id="voice" class="sw" checked><span>Voice focus (clearer speech)</span></label>
     </div>
 
     <div class="grp">
       <div class="head"><label for="nr">Noise cleanup</label><output class="val"><span id="nv">5</span><small> / 10</small></output></div>
       <input type="range" id="nr" min="0" max="10" step="1" value="5">
-      <p class="hint">Learns steady background noise (fans, traffic, hiss) and turns it down, even while people talk. Too high can make voices sound thin. 0 turns it off.</p>
+      <p class="hint">Turns down steady noise (fans, traffic, hiss) and the delayed echo leaking from your earbuds, then opens back up when someone talks. Start at 5. Higher is stronger in a loud place. 0 turns cleanup off. Squeal protection stays on.</p>
     </div>
 
     <div class="grp">
@@ -197,7 +197,7 @@
     <details class="grp">
       <summary>Good to know</summary>
       <div class="in">
-        <p class="hint">Keep this screen open while listening and point the phone mic toward the people you want to hear.</p>
+        <p class="hint">Keep this screen open while listening and point the phone mic toward the people you want to hear. If the earbuds leak, hold the phone a little away from them.</p>
         <p class="hint">If a call or alert interrupts, EarBridge resumes by itself. If it cannot, tap the orange button.</p>
         <p class="hint">For music, calls and videos: Settings &gt; Accessibility &gt; Audio &amp; Visual, turn on Mono Audio and slide Balance to your good ear.</p>
         <p class="hint">Start with low volume and raise it slowly. Your settings are remembered.</p>
@@ -206,141 +206,6 @@
   </section>
 </div>
 
-<script type="text/plain" id="nr-src">// EarBridge noise suppressor.
-// Minimum-statistics noise tracking + decision-directed Wiener gain.
-// This avoids "musical noise" (random chirps that come and go) that plain spectral subtraction makes.
-class NRCore {
-  constructor(sr) {
-    const N = 512, H = 256, K = N / 2, D = 12, U = 16;
-    this.N = N; this.H = H; this.K = K; this.D = D; this.U = U; this.sr = sr; this.strength = 5;
-    this.win = new Float32Array(N);
-    for (let i = 0; i < N; i++) this.win[i] = Math.sqrt(0.5 * (1 - Math.cos(2 * Math.PI * i / N)));
-    this.cosT = new Float32Array(K); this.sinT = new Float32Array(K);
-    for (let i = 0; i < K; i++) { this.cosT[i] = Math.cos(2 * Math.PI * i / N); this.sinT[i] = -Math.sin(2 * Math.PI * i / N); }
-    this.rev = new Uint16Array(N);
-    const bits = Math.log2(N);
-    for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); this.rev[i] = r; }
-    this.re = new Float32Array(N); this.im = new Float32Array(N);
-    this.inBuf = new Float32Array(N); this.inFill = 0;
-    this.acc = new Float32Array(N);
-    this.q = new Float32Array(4096); this.qh = 0; this.qt = 0;
-    const B = K + 1;
-    this.P = new Float32Array(B);          // instant power
-    this.Sm = new Float32Array(B);         // smoothed power
-    this.cur = new Float32Array(B);        // minimum of the current sub-window
-    this.ring = new Float32Array(D * B).fill(1e30); // minima of recent sub-windows
-    this.ringMin = new Float32Array(B).fill(1e30);
-    this.noise = new Float32Array(B).fill(1e-10);
-    this.prevClean = new Float32Array(B);  // clean-speech power estimate of the previous frame
-    this.G = new Float32Array(B).fill(1); this.gs = new Float32Array(B).fill(1);
-    this.sub = 0; this.subCount = 0; this.frames = 0;
-  }
-  fft(inverse) {
-    const { N, re, im, rev, cosT, sinT } = this;
-    for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
-    for (let size = 2; size <= N; size <<= 1) {
-      const half = size >> 1, step = N / size;
-      for (let i = 0; i < N; i += size) {
-        for (let j = 0, k = 0; j < half; j++, k += step) {
-          const wr = cosT[k], wi = inverse ? -sinT[k] : sinT[k];
-          const a = i + j, b = a + half;
-          const tr = wr * re[b] - wi * im[b], ti = wr * im[b] + wi * re[b];
-          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
-        }
-      }
-    }
-    if (inverse) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; }
-  }
-  frame() {
-    const { N, H, K, D, U, re, im, win, P, Sm, cur, ring, ringMin, noise, G, gs, prevClean } = this;
-    const B = K + 1;
-    for (let i = 0; i < N; i++) { re[i] = this.inBuf[i] * win[i]; im[i] = 0; }
-    this.fft(false);
-
-    // 1. power, smoothing, minimum tracking
-    const first = this.frames === 0;
-    for (let k = 0; k <= K; k++) {
-      const p = re[k] * re[k] + im[k] * im[k];
-      P[k] = p;
-      Sm[k] = first ? p : 0.9 * Sm[k] + 0.1 * p;
-      if (first || Sm[k] < cur[k]) cur[k] = Sm[k];
-    }
-    if (++this.subCount >= U) {
-      this.subCount = 0;
-      const off = this.sub * B;
-      for (let k = 0; k <= K; k++) { ring[off + k] = cur[k]; cur[k] = Sm[k]; }
-      this.sub = (this.sub + 1) % D;
-      for (let k = 0; k <= K; k++) {
-        let m = 1e30;
-        for (let d = 0; d < D; d++) { const v = ring[d * B + k]; if (v < m) m = v; }
-        ringMin[k] = m;
-      }
-    }
-    for (let k = 0; k <= K; k++) {
-      const m = Math.min(cur[k], ringMin[k]);
-      noise[k] = Math.max(1e-10, m * 1.7); // 1.7 compensates that a minimum under-estimates the average
-    }
-    this.frames++;
-
-    // 2. gain
-    const s = this.strength;
-    if (s <= 0) {
-      gs.fill(1); G.fill(1);
-      for (let k = 0; k <= K; k++) prevClean[k] = P[k];
-    } else {
-      const beta = 1 + s * 0.2;
-      const gmin = Math.pow(10, -(4 + s * 1.6) / 20);
-      for (let k = 0; k <= K; k++) {
-        const nz = noise[k];
-        const gamma = P[k] / nz;
-        const xi = 0.9 * prevClean[k] / nz + 0.1 * Math.max(gamma - 1, 0);
-        let gn = xi / (xi + beta);
-        if (gn < gmin) gn = gmin;
-        const g = G[k];
-        G[k] = gn > g ? g + (gn - g) * 0.8 : g + (gn - g) * 0.5;
-      }
-      for (let k = 0; k <= K; k++) {
-        const a = G[k > 0 ? k - 1 : 0], c = G[k < K ? k + 1 : K];
-        gs[k] = 0.25 * a + 0.5 * G[k] + 0.25 * c;
-        prevClean[k] = gs[k] * gs[k] * P[k];
-      }
-    }
-
-    // 3. apply, overlap-add
-    for (let k = 0; k <= K; k++) { re[k] *= gs[k]; im[k] *= gs[k]; }
-    for (let k = 1; k < K; k++) { re[N - k] *= gs[k]; im[N - k] *= gs[k]; }
-    this.fft(true);
-    for (let i = 0; i < N; i++) this.acc[i] += re[i] * win[i];
-    for (let i = 0; i < H; i++) { this.q[this.qt] = this.acc[i]; this.qt = (this.qt + 1) & 4095; }
-    this.acc.copyWithin(0, H); this.acc.fill(0, H);
-    this.inBuf.copyWithin(0, H); this.inFill = H;
-  }
-  process(inp, out) {
-    for (let i = 0; i < inp.length; i++) {
-      this.inBuf[this.inFill++] = inp[i];
-      if (this.inFill === this.N) this.frame();
-      if (this.qh !== this.qt) { out[i] = this.q[this.qh]; this.qh = (this.qh + 1) & 4095; } else out[i] = 0;
-    }
-  }
-}
-if (typeof registerProcessor !== 'undefined') {
-  class NRProc extends AudioWorkletProcessor {
-    constructor() {
-      super();
-      this.core = new NRCore(sampleRate);
-      this.port.onmessage = e => { if (e.data && e.data.strength !== undefined) this.core.strength = e.data.strength; };
-    }
-    process(inputs, outputs) {
-      const o = outputs[0][0], i = inputs[0] && inputs[0][0];
-      if (!i) { o.fill(0); return true; }
-      this.core.process(i, o);
-      return true;
-    }
-  }
-  registerProcessor('eb-nr', NRProc);
-}
-if (typeof module !== 'undefined') module.exports = { NRCore };
-</script>
 <script>
 const $ = id => document.getElementById(id);
 let deafLeft = true, running = false, busy = false, needTap = false;
@@ -390,16 +255,36 @@ const toDb = x => 20 * Math.log10(x + 1e-9);
 function rms(b) { let s = 0; for (let i = 0; i < b.length; i++) s += b[i] * b[i]; return Math.sqrt(s / b.length); }
 function peakOf(b) { let m = 0; for (let i = 0; i < b.length; i++) { const a = Math.abs(b[i]); if (a > m) m = a; } return m; }
 
+function limiterCurve() {
+  // Soft clip near full scale only. Quiet samples stay linear, so this
+  // stage does not lift the noise floor the way DynamicsCompressor makeup does.
+  const curve = new Float32Array(2049);
+  const clip = 0.72;
+  for (let i = 0; i < curve.length; i++) {
+    const x = i / 1024 - 1;
+    const a = x < 0 ? -x : x;
+    const mag = a <= clip ? a : clip + (1 - clip) * Math.tanh((a - clip) / (1 - clip));
+    curve[i] = x < 0 ? -mag : mag;
+  }
+  return curve;
+}
+function pushDSP() {
+  if (n.nr && n.nr.port) {
+    n.nr.port.postMessage({ strength: +$('nr').value, gainDb: +$('gain').value, duck: n.duck || 1 });
+    return;
+  }
+  if (n.boost && ctx) n.boost.gain.setTargetAtTime(dbToGain(+$('gain').value) * (n.duck || 1), ctx.currentTime, 0.05);
+}
 function applyAudio() {
   $('gv').textContent = $('gain').value;
   $('nv').textContent = $('nr').value;
   saveSet();
-  if (!n.gain) return;
+  if (!n.peak || !ctx) return;
   const t = ctx.currentTime;
   const v = $('voice').checked;
-  n.peak.gain.setTargetAtTime(v ? 4 : 0, t, 0.05);
-  n.lp.frequency.setTargetAtTime(v ? 6500 : 12000, t, 0.05);
-  if (n.nr && n.nr.port) n.nr.port.postMessage({ strength: +$('nr').value });
+  n.peak.gain.setTargetAtTime(v ? 3.5 : 0, t, 0.05);
+  n.lp.frequency.setTargetAtTime(v ? 7000 : 14000, t, 0.05);
+  pushDSP();
 }
 $('gain').oninput = applyAudio;
 $('nr').oninput = applyAudio;
@@ -409,16 +294,29 @@ $('gv').textContent = $('gain').value;
 $('nv').textContent = $('nr').value;
 
 async function getStream(deviceId) {
-  const audio = { echoCancellation: false, noiseSuppression: $('sys').checked, autoGainControl: false, channelCount: { ideal: 2 } };
-  if (deviceId) audio.deviceId = { exact: deviceId };
-  try { return await navigator.mediaDevices.getUserMedia({ audio }); }
-  catch (e) {
-    if (deviceId && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
-      delete audio.deviceId;
-      return navigator.mediaDevices.getUserMedia({ audio });
+  // echoCancellation and autoGainControl stay off. On phones, turning them on
+  // switches to the voice-call path: often the earbud mic (the wrong ear) and
+  // a narrow Bluetooth link. Earbud leakage is handled in nr-core.js instead.
+  const base = {
+    echoCancellation: false,
+    noiseSuppression: !!$('sys').checked,
+    autoGainControl: false
+  };
+  const tries = [];
+  const id = deviceId ? { deviceId: { exact: deviceId } } : null;
+  tries.push(Object.assign({ channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 } }, base, id || {}));
+  tries.push(Object.assign({ channelCount: { ideal: 2 } }, base, id || {}));
+  if (id) tries.push(Object.assign({ channelCount: { ideal: 2 } }, base));
+  tries.push(Object.assign({ channelCount: 1 }, base));
+  let last;
+  for (let i = 0; i < tries.length; i++) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: tries[i] }); }
+    catch (e) {
+      last = e;
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
     }
-    throw e;
   }
+  throw last;
 }
 
 async function fillMics() {
@@ -491,52 +389,101 @@ async function build() {
   const src = ctx.createMediaStreamSource(stream);
 
   n = {};
-  n.mono = ctx.createGain();
-  n.mono.channelCount = 1; n.mono.channelCountMode = 'explicit';
-  n.hp = ctx.createBiquadFilter(); n.hp.type = 'highpass'; n.hp.frequency.value = 120;
+  n.duck = 1;
+  function asMono(node) {
+    node.channelCount = 1;
+    node.channelCountMode = 'explicit';
+    node.channelInterpretation = 'speakers';
+    return node;
+  }
+  // Listen on the primary mic only. Asking for stereo and averaging both
+  // channels mixes in the noisier second mic on many phones.
+  const splitIn = ctx.createChannelSplitter(2);
+  src.connect(splitIn);
+  n.ch0 = asMono(ctx.createGain());
+  n.ch1 = asMono(ctx.createGain());
+  n.ch1.gain.value = 0;
+  n.hp = asMono(ctx.createBiquadFilter());
+  n.hp.type = 'highpass';
+  n.hp.frequency.value = 85;
+  n.hp.Q.value = 0.707;
+  splitIn.connect(n.ch0, 0);
+  splitIn.connect(n.ch1, 1);
+  n.ch0.connect(n.hp);
+  n.ch1.connect(n.hp);
 
-  // Noise suppressor (runs on the audio thread)
+  let workletOk = false;
   try {
-    if (!nrURL) nrURL = URL.createObjectURL(new Blob([$('nr-src').textContent], { type: 'application/javascript' }));
+    if (!nrURL) {
+      const res = await fetch('nr-core.js');
+      if (!res.ok) throw new Error('missing nr-core.js');
+      nrURL = URL.createObjectURL(new Blob([await res.text()], { type: 'application/javascript' }));
+    }
     await ctx.audioWorklet.addModule(nrURL);
-    n.nr = new AudioWorkletNode(ctx, 'eb-nr', {
-      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-      channelCount: 1, channelCountMode: 'explicit'
-    });
+    const procOpts = { channelCount: 1, channelCountMode: 'explicit', numberOfInputs: 1 };
+    try {
+      n.nr = new AudioWorkletNode(ctx, 'eb-nr', Object.assign({
+        numberOfOutputs: 2, outputChannelCount: [1, 1]
+      }, procOpts));
+      n.nrPre = true;
+    } catch (e) {
+      n.nr = new AudioWorkletNode(ctx, 'eb-nr', Object.assign({
+        numberOfOutputs: 1, outputChannelCount: [1]
+      }, procOpts));
+    }
+    n.nr.port.onmessage = function (ev) {
+      if (!ev.data || !ev.data.howl || !running) return;
+      const now = performance.now();
+      if (!n.howlHits) n.howlHits = [];
+      n.howlHits.push(now);
+      let i = 0;
+      while (i < n.howlHits.length && now - n.howlHits[i] > 2000) i++;
+      if (i) n.howlHits.splice(0, i);
+      if (n.howlHits.length >= 3) {
+        n.duck = Math.max(0.4, (n.duck || 1) * 0.72);
+        n.holdUntil = now + 5000;
+        n.duckMsgUntil = now + 3500;
+        n.lastTg = -1;
+        setStat('Volume lowered to stop a squeal. Move the phone slightly away from your earbuds.');
+        pushDSP();
+      }
+    };
+    workletOk = true;
   } catch (e) {
-    n.nr = ctx.createGain();
-    $('err').textContent = 'Strong noise cleanup is not supported on this browser version. Update iOS for the best result.';
+    n.boost = asMono(ctx.createGain());
+    $('err').textContent = 'Strong noise cleanup did not load in this browser. Listening continues without it. Update iOS or Chrome for the full result.';
   }
 
-  n.peak = ctx.createBiquadFilter(); n.peak.type = 'peaking'; n.peak.frequency.value = 2500; n.peak.Q.value = 1;
-  n.lp = ctx.createBiquadFilter(); n.lp.type = 'lowpass';
+  n.peak = asMono(ctx.createBiquadFilter());
+  n.peak.type = 'peaking';
+  n.peak.frequency.value = 2800;
+  n.peak.Q.value = 0.85;
+  n.lp = asMono(ctx.createBiquadFilter());
+  n.lp.type = 'lowpass';
   n.pre = ctx.createAnalyser(); n.pre.fftSize = 1024;
-  n.gain = ctx.createGain(); n.gain.gain.value = dbToGain(+$('gain').value);
-
-  // Gentle leveler: slow release so the background does not pump up and down between words
-  n.comp = ctx.createDynamicsCompressor();
-  n.comp.threshold.value = -26; n.comp.knee.value = 20; n.comp.ratio.value = 3;
-  n.comp.attack.value = 0.01; n.comp.release.value = 0.4;
-  // Fast limiter that catches loud peaks
-  n.lim = ctx.createDynamicsCompressor();
-  n.lim.threshold.value = -8; n.lim.knee.value = 0; n.lim.ratio.value = 20;
-  n.lim.attack.value = 0.002; n.lim.release.value = 0.12;
-  // Last-resort safety clip, unity gain for normal levels
-  n.shape = ctx.createWaveShaper();
-  const curve = new Float32Array(2049);
-  for (let i = 0; i < curve.length; i++) { const x = i / 1024 - 1; curve[i] = Math.tanh(x); }
-  n.shape.curve = curve; n.shape.oversample = '2x';
-  n.trim = ctx.createGain(); n.trim.gain.value = 0; // fade in, no start-up burst
-  n.trim.gain.setValueAtTime(0, ctx.currentTime);
-  n.trim.gain.linearRampToValueAtTime(0.8, ctx.currentTime + 1.0);
+  n.fa = ctx.createAnalyser(); n.fa.fftSize = 1024;
+  n.safety = asMono(ctx.createWaveShaper());
+  n.safety.curve = limiterCurve();
+  n.safety.oversample = '2x';
+  n.fade = asMono(ctx.createGain());
+  n.fade.gain.setValueAtTime(0, ctx.currentTime);
+  n.fade.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.25);
   n.pan = ctx.createStereoPanner();
   n.an = ctx.createAnalyser(); n.an.fftSize = 512;
 
-  src.connect(n.mono).connect(n.hp).connect(n.nr).connect(n.peak).connect(n.lp);
-  n.lp.connect(n.pre);
-  n.fa = ctx.createAnalyser(); n.fa.fftSize = 1024; n.lp.connect(n.fa);
-  n.lp.connect(n.gain).connect(n.comp).connect(n.lim).connect(n.shape).connect(n.trim).connect(n.pan).connect(ctx.destination);
-  n.trim.connect(n.an);
+  if (workletOk) {
+    n.hp.connect(n.nr);
+    n.nr.connect(n.peak, 0);
+    // Output 1 is cleaned audio before the volume boost, so alerts and
+    // "find the voice" follow the room rather than the slider.
+    if (n.nrPre) { n.nr.connect(n.pre, 1); n.nr.connect(n.fa, 1); }
+  } else n.hp.connect(n.peak);
+  n.peak.connect(n.lp);
+  if (!n.nrPre) { n.lp.connect(n.pre); n.lp.connect(n.fa); }
+  if (workletOk) n.lp.connect(n.safety);
+  else n.lp.connect(n.boost).connect(n.safety);
+  n.safety.connect(n.fade).connect(n.pan).connect(ctx.destination);
+  n.fade.connect(n.an);
 
   // Direction path: needs a real two-channel mic
   n.up = ctx.createGain();
@@ -558,6 +505,7 @@ async function build() {
   n.loud = false; n.lastLoud = 0; n.pendingAt = 0; n.lastCue = 0; n.ild = 0;
   n.calUntil = 0; n.calSum = 0; n.calN = 0;
   n.duck = 1; n.hot = 0; n.duckMsgUntil = 0; n.holdUntil = 0; n.lastTg = -1;
+  n.pickUntil = performance.now() + 600; n.sumL = 0; n.sumR = 0; n.pickN = 0;
 
   setSide(deafLeft); applyAudio();
   updateDStat();
@@ -691,17 +639,17 @@ function loop() {
   const outRms = rms(bA);
   $('lvl').style.width = (outRms > 0.002 ? Math.min(100, 38 + outRms * 420) : 0) + '%';
 
-  // Feedback guard. Only a loud, sustained output (a squeal) lowers the volume.
-  // Normal peaks are handled by the limiter, so the volume no longer rises and falls by itself.
-  if (outRms > 0.25) n.hot += dt; else n.hot = Math.max(0, n.hot - dt * 2);
-  if (n.hot > 1.0) {
+  // Backstop for a loud sustained howl the notch did not catch.
+  // Short peaks are limited inside the enhancer and do not move this gain.
+  if (outRms > 0.2) n.hot += dt; else n.hot = Math.max(0, n.hot - dt * 2);
+  if (n.hot > 0.45) {
     n.duck = Math.max(0.25, n.duck * 0.6); n.hot = 0;
     n.holdUntil = now + 8000; n.duckMsgUntil = now + 3000;
     setStat('Volume lowered automatically. If you hear squealing, move the phone away from the earbuds.');
   } else if (now > n.holdUntil) n.duck = Math.min(1, n.duck + dt * 0.1);
   if (n.duckMsgUntil && now > n.duckMsgUntil) { n.duckMsgUntil = 0; if ($('stat').textContent.indexOf('Volume lowered') === 0) setStat(''); }
   const tg = dbToGain(+$('gain').value) * n.duck;
-  if (Math.abs(tg - n.lastTg) > 1e-4) { n.gain.gain.setTargetAtTime(tg, ctx.currentTime, 0.08); n.lastTg = tg; }
+  if (Math.abs(tg - n.lastTg) > 1e-3) { pushDSP(); n.lastTg = tg; }
 
   // Level after noise cleanup, used to spot new sounds
   const bP = n.bP; n.pre.getFloatTimeDomainData(bP);
@@ -718,6 +666,18 @@ function loop() {
     const bL = n.bL, bR = n.bR;
     n.anL.getFloatTimeDomainData(bL); n.anR.getFloatTimeDomainData(bR);
     const l = rms(bL), r = rms(bR);
+    if (n.pickUntil) {
+      n.sumL += l; n.sumR += r; n.pickN++;
+      if (now >= n.pickUntil) {
+        n.pickUntil = 0;
+        // Keep channel 0 unless it is essentially silent and channel 1 is not.
+        // Mixing both all the time comb-filters the voice on many phones.
+        if (n.pickN > 8 && n.sumL < n.sumR * 0.2 && n.sumR > 0) {
+          n.ch0.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+          n.ch1.gain.setTargetAtTime(1, ctx.currentTime, 0.05);
+        }
+      }
+    }
     const loudEnough = toDb(Math.max(l, r)) > -50;
     if (loudEnough) {
       const ild = 20 * Math.log10((l + 1e-7) / (r + 1e-7));
