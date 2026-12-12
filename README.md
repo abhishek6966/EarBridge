@@ -28,8 +28,9 @@ No install needed. It runs in your phone browser.
 | Works with any earbuds, wired or Bluetooth | Yes |
 | Volume boost, 0 to +24 dB, smooth with no clicks | Yes |
 | Voice focus for clearer speech | Yes |
-| Noise cleanup that learns and removes steady background noise | Yes |
-| Soft limiter against harsh peaks and squealing | Yes |
+| Noise cleanup that keeps voices and turns down steady noise | Yes |
+| Echo and squeal control for sound leaking from the earbuds | Yes |
+| Soft limiter that does not boost the noise floor | Yes |
 | Automatic recovery after calls and notification sounds | Yes |
 | Find the voice: arrow and ticks that point to where someone is talking, works on any phone | Experimental |
 | Deaf-side alert: tick in good ear and screen glow | Experimental |
@@ -39,10 +40,9 @@ No install needed. It runs in your phone browser.
 
 ```mermaid
 flowchart LR
-  M[Phone mic] --> C[Noise cleanup<br/>learns and removes background]
+  M[Phone mic] --> C[Speech cleanup<br/>noise, echo, boost, limiter]
   C --> V[Voice focus]
-  V --> B[Boost + soft limiter]
-  B --> P[Pan to good ear]
+  V --> P[Pan to good ear]
   P --> E[Earbuds]
   M --> F[Find the voice<br/>turn in a circle + compass]
   F --> A2[Arrow + ticks to the voice]
@@ -53,9 +53,9 @@ flowchart LR
   A --> E
 ```
 
-- **Phone mic on purpose.** Earbud mics force Bluetooth into low-quality call mode.
-- **Noise cleanup** uses spectral noise reduction. It keeps a running estimate of the steady background (fans, traffic, hiss) for each frequency and turns those parts down while leaving voices. Start at 6 out of 10. Very high settings can make voices sound thin.
-- **Boost** changes smoothly, then passes through a compressor and a soft limiter. If sound stays near the maximum, the app lowers the volume by itself to stop squealing or harsh distortion.
+- **Phone mic on purpose.** The browser's own echo cancellation stays off. Turning it on puts the phone into a call path, which often switches to the earbud microphone (the wrong ear) and to low-quality Bluetooth. Echo that leaks from the earbuds back into the phone mic is removed in the app instead.
+- **Speech cleanup** tracks steady background noise on each frequency and turns those parts down. While someone is talking it holds that noise estimate still, so the voice is not learned as noise and then deleted. Between phrases it turns the leftover noise down further. It also lines the microphone up with the sound just played into the earbuds and turns down the delayed copy that leaks back in. A notch catches a squeal if feedback starts. Start at 5 out of 10. Very high settings can make voices sound thin.
+- **Boost** changes smoothly, then a limiter only turns loud peaks down. It does not add the makeup gain that was lifting background noise back up. If sound stays loud, the app lowers the volume by itself.
 - **Calls and notifications** can pause the microphone. EarBridge watches for this and resumes on its own. If the phone refuses, an orange **Tap to resume** button appears.
 - **Find the voice** solves the hardest part of hearing with one ear: knowing where a sound comes from. Hold the phone upright at your chest and turn slowly in a full circle while the person talks. Your body blocks a little of the voice when the phone faces away, so the app records loudness by compass heading and finds the loudest direction. It then shows an arrow, tells you left or right with a clock position, warns when the voice is on your deaf side, and plays two quick ticks in your good ear when you face it. Run it again if the person moves.
 - **Deaf-side alert** compares loudness on the phone's two mic channels. You calibrate once by clapping on your deaf side. It only works if the browser gives a real two-channel mic.
@@ -66,13 +66,14 @@ No web page can capture other apps' audio. Use the phone's system setting instea
 
 ## Tips for the best sound
 
-- Move the phone closer to the person talking instead of using a very high boost. Above +18 dB it adds hiss.
-- Use the phone mic and keep it uncovered.
+- Move the phone closer to the person talking instead of using a very high boost. Above +18 dB the leftover noise comes up too.
+- Use the phone mic and keep it uncovered. Point it toward the person on your deaf side.
+- If the sound is hollow or repeats, hold the phone a little away from the earbuds.
 - Wired or LE Audio earbuds have the least delay.
 
 ## Known limits
 
-- Normal Bluetooth earbuds add about 150 to 250 ms delay. A little echo against the real sound is normal on Bluetooth.
+- Normal Bluetooth earbuds add about 150 to 250 ms delay. You can still hear the voice twice: once through the air and once, late, through the earbuds. That gap is the earbuds. The app removes the copy that leaks back into the phone mic, which is the one that squeals.
 - Noise cleanup cannot separate a voice from another voice or from music.
 - Do not rely on EarBridge for traffic or safety. The phone mic can miss sounds from your deaf side.
 - Browsers pause web audio if the screen locks, so keep the screen on.
@@ -82,7 +83,8 @@ No web page can capture other apps' audio. Use the phone's system setting instea
 ## Files
 
 ```
-index.html         the whole app in one file
+index.html         the page
+nr-core.js         live speech cleanup, echo control, and limiter
 architecture.svg   the overview illustration
 README.md          this file
 ```

@@ -1,0 +1,8 @@
+{
+  "name": "earbridge",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/enhancer.test.js",
+    "check": "node --check nr-core.js"
+  }
+}

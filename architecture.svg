@@ -15,16 +15,16 @@
 
   <g font-size="14" fill="#f8fafc" text-anchor="middle">
     <rect x="170" y="130" width="150" height="76" rx="12" fill="#1e293b" stroke="#475569"/>
-    <text x="245" y="160" font-weight="600">Noise cleanup</text>
-    <text x="245" y="182" fill="#94a3b8" font-size="12">learns and removes hiss</text>
+    <text x="245" y="160" font-weight="600">Speech cleanup</text>
+    <text x="245" y="182" fill="#94a3b8" font-size="12">noise, echo, squeal</text>
 
     <rect x="340" y="130" width="150" height="76" rx="12" fill="#1e293b" stroke="#475569"/>
-    <text x="415" y="160" font-weight="600">Voice focus</text>
-    <text x="415" y="182" fill="#94a3b8" font-size="12">clearer speech</text>
+    <text x="415" y="160" font-weight="600">Boost + limiter</text>
+    <text x="415" y="182" fill="#94a3b8" font-size="12">peaks down, noise stays</text>
 
     <rect x="510" y="130" width="150" height="76" rx="12" fill="#1e293b" stroke="#475569"/>
-    <text x="585" y="160" font-weight="600">Boost + soft limiter</text>
-    <text x="585" y="182" fill="#94a3b8" font-size="12">0 to +24 dB, no harsh peaks</text>
+    <text x="585" y="160" font-weight="600">Voice focus</text>
+    <text x="585" y="182" fill="#94a3b8" font-size="12">clearer speech</text>
 
     <rect x="680" y="130" width="150" height="76" rx="12" fill="#14532d" stroke="#22c55e"/>
     <text x="755" y="160" font-weight="600">Pan to good ear</text>
