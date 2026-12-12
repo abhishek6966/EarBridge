@@ -4,207 +4,555 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EarBridge">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 30'%3E%3Cpath d='M6 25C9 5 37 5 40 25' fill='none' stroke='%230a6b72' stroke-width='3.2' stroke-linecap='round'/%3E%3Ccircle cx='6' cy='25' r='4' fill='none' stroke='%230a6b72' stroke-width='2.6'/%3E%3Ccircle cx='40' cy='25' r='4' fill='%230a6b72'/%3E%3C/svg%3E">
 <title>EarBridge</title>
-<meta name="theme-color" content="#0c2229" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#dde9e8" media="(prefers-color-scheme: light)">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap">
+<meta name="theme-color" content="#0b1e24" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e7eef0" media="(prefers-color-scheme: light)">
 <style>
-  :root { color-scheme: light dark;
-    --bg:#dde9e8; --panel:#f3f8f7; --chip:#e6f0ef; --ink:#0c2b33; --mut:#4d666b; --line:rgba(12,43,51,.15);
-    --teal:#0b7a82; --teal-ink:#fff; --track:#b4c9c9; --hatch:rgba(12,43,51,.3); --glow:rgba(11,122,130,.16); --disc:rgba(11,122,130,.28);
-    --stop:#b42318; --on-stop:#fff; --amber:#e8920c; }
-  @media (prefers-color-scheme: dark) { :root {
-    --bg:#0c2229; --panel:#133039; --chip:#1a3c46; --ink:#e4f2f0; --mut:#9db8b8; --line:rgba(228,242,240,.16);
-    --teal:#46cfc3; --teal-ink:#052a2d; --track:#2c4d57; --hatch:rgba(228,242,240,.32); --glow:rgba(70,207,195,.16); --disc:rgba(70,207,195,.3);
-    --stop:#ff7a6b; --on-stop:#2b0a06; --amber:#f5b14a; } }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin:0; min-height:100dvh; background:var(--bg); color:var(--ink);
-    font: 500 16px/1.45 Nunito, ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
-    padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
-  button, select, input { font: inherit; color: inherit; }
-  :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
-  .wrap { max-width: 1060px; margin: 0 auto; display: grid; gap: 22px; }
-  .top { display:flex; align-items:center; gap:14px; min-width:0; }
-  .logo { width:46px; height:auto; flex:none; color:var(--ink); }
-  h1 { margin:0; font-size:clamp(30px,8vw,44px); line-height:1; font-weight:900; letter-spacing:-.03em; }
-  .tag { margin:4px 0 0; color:var(--mut); font-size:15px; }
-  .pill { margin-left:auto; flex:none; padding:7px 14px; border-radius:99px; background:var(--chip); font-weight:700; font-size:14px; border:2px solid var(--line); }
-  body[data-state=run] .pill { background:var(--teal); color:var(--teal-ink); border-color:transparent; }
-  body[data-state=tap] .pill { background:var(--amber); color:#2a1800; border-color:transparent; }
-
-  .stage { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:100%; max-width:400px; margin:0 auto; }
-  .stage > * { min-width:0; }
-  .dial { order:1; grid-column:1/-1; justify-self:center; position:relative; width:min(100%,360px); aspect-ratio:1; border-radius:50%;
-    background:var(--panel) repeating-radial-gradient(circle closest-side, transparent 0 22%, var(--line) 22% 22.7%);
-    box-shadow:0 0 0 2px var(--line); }
-  .half { position:absolute; inset:0; border-radius:50%; pointer-events:none; background:var(--glow); }
-  .half.L { clip-path:inset(0 50% 0 0); } .half.R { clip-path:inset(0 0 0 50%); }
-  .half::before { content:""; position:absolute; inset:0; opacity:0; background:repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 9px); }
-  #bl.on ~ .dial .half.L, #br.on ~ .dial .half.R { background:none; }
-  #bl.on ~ .dial .half.L::before, #br.on ~ .dial .half.R::before { opacity:1; }
-  body[data-state=run] .half::after { content:""; position:absolute; inset:30%; border-radius:50%; border:2px solid var(--teal); animation:rip 3.2s ease-out infinite; }
-  #bl.on ~ .dial .half.L::after, #br.on ~ .dial .half.R::after { display:none; }
-  @keyframes rip { from { transform:scale(1); opacity:.55; } to { transform:scale(2.3); opacity:0; } }
-  .bar { position:absolute; inset:0; border-radius:50%; overflow:hidden; pointer-events:none; }
-  #lvl { position:absolute; left:50%; top:50%; width:0; height:auto; aspect-ratio:1; border-radius:50%; transform:translate(-50%,-50%); background:var(--disc); transition:width .09s linear; }
-  .side { position:absolute; top:50%; transform:translateY(-50%); width:28%; text-align:center; font-size:clamp(11px,3.3vw,14px); line-height:1.25; display:grid; }
-  .sL { left:1%; } .sR { right:1%; }
-  .side b { font-weight:900; font-size:1.15em; }
-  .side .t { color:var(--mut); }
-  .sL .t::before, .sR .t::before { content:"hears"; }
-  #bl.on ~ .dial .sL .t::before, #br.on ~ .dial .sR .t::before { content:"can't hear"; }
-  #ring { position:absolute; inset:2.5%; border-radius:50%; border:2px dashed var(--teal); opacity:.3; z-index:2; pointer-events:none; transition:opacity .3s; }
-  #arrow { position:absolute; inset:0; transition:transform .15s; }
-  #arrow svg { position:absolute; left:50%; top:-17px; width:32px; height:32px; margin-left:-16px; fill:var(--teal); }
-  #go { position:absolute; left:50%; top:50%; z-index:3; width:40%; aspect-ratio:1; transform:translate(-50%,-50%); border:0; border-radius:50%;
-    background:var(--teal); color:var(--teal-ink); font-weight:900; font-size:clamp(15px,4.6vw,20px); line-height:1.15; padding:8%;
-    box-shadow:0 8px 22px rgba(0,0,0,.22), inset 0 0 0 6px rgba(255,255,255,.14); transition:background .2s; cursor:pointer; }
-  #go:active { transform:translate(-50%,-50%) scale(.97); }
-  #go.run { background:var(--stop); color:var(--on-stop); }
-  #go.tap { background:var(--amber); color:#2a1800; }
-
-  .ask { order:2; grid-column:1/-1; margin:6px 0 -2px; text-align:center; font-weight:800; font-size:17px; }
-  .ear { min-height:54px; border-radius:18px; border:2px solid var(--line); background:var(--chip); font-weight:800; font-size:17px; cursor:pointer; }
-  .ear.on { border-color:var(--teal); background:var(--glow); box-shadow:inset 0 0 0 1px var(--teal); }
-  #bl { order:3; } #br { order:4; }
-  #side { order:5; grid-column:1/-1; margin:0; text-align:center; color:var(--mut); font-size:14.5px; }
-  .gate { order:6; grid-column:1/-1; padding:12px 14px; border-radius:18px; background:var(--chip); border:2px solid var(--line); }
-  #stat { order:7; grid-column:1/-1; color:var(--ink); background:var(--glow); border-radius:14px; padding:10px 14px; font-size:14.5px; }
-  #err { order:8; grid-column:1/-1; color:var(--stop); font-weight:700; font-size:14.5px; }
-  #force { order:9; grid-column:1/-1; }
-  [hidden] { display:none !important; }
-  #stat:empty, #err:empty { display:none; }
-
-  .console { background:var(--panel); border-radius:30px; padding:6px clamp(16px,4vw,30px); box-shadow:0 0 0 2px var(--line); min-width:0; }
-  .grp { padding:18px 0; border-top:2px solid var(--line); }
-  .grp:first-child { border-top:0; }
-  .head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
-  .head label, .grp h2 { margin:0; font-size:19px; font-weight:900; }
-  .val { font-size:30px; font-weight:900; font-variant-numeric:tabular-nums; letter-spacing:-.02em; white-space:nowrap; }
-  .val small { font-size:15px; font-weight:700; color:var(--mut); }
-  .hint { margin:4px 0 8px; color:var(--mut); font-size:14.5px; max-width:62ch; }
-  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:44px; margin:2px 0; background:transparent; --p:50%; }
-  input[type=range]::-webkit-slider-runnable-track { height:12px; border-radius:99px; background:linear-gradient(90deg, var(--teal) var(--p), var(--track) var(--p)); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:34px; height:34px; margin-top:-11px; border-radius:50%; background:var(--panel); border:6px solid var(--teal); box-shadow:0 2px 8px rgba(0,0,0,.3); }
-  input[type=range]::-moz-range-track { height:12px; border-radius:99px; background:var(--track); }
-  input[type=range]::-moz-range-progress { height:12px; border-radius:99px; background:var(--teal); }
-  input[type=range]::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:var(--panel); border:6px solid var(--teal); }
-  .tog { display:flex; gap:14px; align-items:center; min-height:48px; cursor:pointer; line-height:1.3; }
-  .sw { -webkit-appearance:none; appearance:none; flex:none; width:52px; height:32px; margin:0; border-radius:99px; background:var(--track); position:relative; transition:background .2s; cursor:pointer; }
-  .sw::after { content:""; position:absolute; left:4px; top:4px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.35); transition:transform .2s; }
-  .sw:checked { background:var(--teal); } .sw:checked::after { transform:translateX(20px); }
-  .btn { width:100%; min-height:52px; padding:12px 16px; border-radius:16px; border:2px solid var(--line); background:var(--chip); font-weight:800; font-size:16px; cursor:pointer; }
-  .btn:active { background:var(--glow); }
-  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  select { width:100%; min-height:50px; padding:10px 12px; border-radius:14px; border:2px solid var(--line); background:var(--chip); }
-  details.grp > summary { list-style:none; display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:48px; font-size:19px; font-weight:900; cursor:pointer; }
-  details.grp > summary::-webkit-details-marker { display:none; }
-  details.grp > summary::after { content:""; flex:none; width:10px; height:10px; border-right:3px solid currentColor; border-bottom:3px solid currentColor; transform:rotate(45deg); transition:transform .2s; margin:0 4px 4px 0; }
-  details.grp[open] > summary::after { transform:rotate(-135deg); margin:4px 4px 0 0; }
-  .in { display:grid; gap:10px; padding-top:6px; }
-  .in p { margin:0; }
-  #dstat { color:var(--mut); font-size:14.5px; }
-  .hidden { position:absolute; opacity:0; pointer-events:none; width:1px; height:1px; }
-  #flash { position:fixed; inset:0; z-index:50; pointer-events:none; opacity:0; transition:opacity .5s; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:900; color:#fff; text-align:center; padding:30px; }
-  #flash.l { background:linear-gradient(90deg, rgba(10,99,255,.88), rgba(10,99,255,0) 70%); justify-content:flex-start; }
-  #flash.r { background:linear-gradient(270deg, rgba(10,99,255,.88), rgba(10,99,255,0) 70%); justify-content:flex-end; }
-  #flash.show { opacity:1; transition:none; }
-
-  @media (min-width:760px) {
-    body { padding-top:max(28px, env(safe-area-inset-top)); }
-    .wrap { grid-template-columns:minmax(320px,400px) minmax(0,1fr); column-gap:clamp(28px,5vw,56px); align-items:start; }
-    .top { grid-column:1/-1; }
-    .stage { position:sticky; top:24px; margin:0; }
-    .console { padding-top:12px; padding-bottom:12px; }
+  :root {
+    color-scheme: light dark;
+    --bg: #e7eef0;
+    --panel: #fbfdfd;
+    --chip: #e4eeef;
+    --ink: #0e242c;
+    --mut: #3c545c;
+    --line: rgba(14, 36, 44, .14);
+    --teal: #0a6b72;
+    --teal-ink: #fff;
+    --track: #c5d5d6;
+    --glow: rgba(10, 107, 114, .16);
+    --stop: #a11d18;
+    --on-stop: #fff;
+    --amber: #f0a202;
+    --amber-ink: #2a1800;
+    --amber-text: #8a4f00;
+    --info-bg: #e5f4f3;
+    --warn-bg: #fff4df;
+    --err-bg: #fdeceb;
+    --err-ink: #7a1c1c;
+    --focus: #174ea6;
+    --shadow: 0 10px 28px rgba(16, 42, 50, .06);
+    --dock-shadow: 0 -10px 28px rgba(16, 42, 50, .08);
+    --wash: rgba(10, 107, 114, .16);
+    --dock-space: 164px;
+    --meter: #0a6b72;
+    --meter-hot: #14968c;
   }
-  @media (max-height:520px) and (orientation:landscape) { .dial { width:min(100%,64dvh); } .stage { position:static; } }
-  @media (max-width:340px) { .logo { width:36px; } .pill { padding:6px 10px; } .val { font-size:26px; } }
-  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1e24;
+      --panel: #123038;
+      --chip: #1a3c45;
+      --ink: #e7f4f2;
+      --mut: #b7d0d0;
+      --line: rgba(231, 244, 242, .16);
+      --teal: #3dcec2;
+      --teal-ink: #042326;
+      --track: #2a4c56;
+      --glow: rgba(61, 206, 194, .18);
+      --stop: #ff8b7e;
+      --on-stop: #2b0c08;
+      --amber: #ffc14d;
+      --amber-ink: #2a1800;
+      --amber-text: #ffc14d;
+      --info-bg: #163c42;
+      --warn-bg: #3a3018;
+      --err-bg: #3d2220;
+      --err-ink: #ffd4ce;
+      --focus: #ffd978;
+      --shadow: 0 12px 32px rgba(0, 0, 0, .28);
+      --dock-shadow: 0 -12px 32px rgba(0, 0, 0, .4);
+      --wash: rgba(61, 206, 194, .12);
+      --meter: #1aa89c;
+      --meter-hot: #8ff6ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; background: var(--bg); scroll-padding-top: 12px; scroll-padding-bottom: calc(var(--dock-space) + 16px); }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    color: var(--ink);
+    font: 500 17px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(920px 380px at 100% -8%, var(--wash), transparent 58%), var(--bg);
+    background-attachment: fixed;
+    padding: max(16px, env(safe-area-inset-top)) 0 calc(var(--dock-space) + env(safe-area-inset-bottom));
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button, summary, .tog { -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; }
+  :focus { outline: none; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  h1, h2 { font-weight: 700; letter-spacing: -.03em; }
+  .wrap { width: min(520px, 100%); margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); display: grid; gap: 14px; }
+  .top { display: grid; gap: 2px; }
+  .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo { width: 42px; height: auto; flex: none; color: var(--ink); }
+  h1 { margin: 0; flex: 1; min-width: 0; font-size: 26px; line-height: 1; }
+  .tag { margin: 2px 0 0; color: var(--mut); font-size: 14.5px; line-height: 1.35; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    margin: 0; padding: 7px 12px 7px 10px; border-radius: 999px;
+    background: var(--chip); color: var(--ink); border: 1px solid var(--line);
+    font-weight: 700; font-size: 14px; line-height: 1;
+  }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mut); flex: none; }
+  body[data-state="run"] .pill { background: var(--teal); color: var(--teal-ink); border-color: transparent; }
+  body[data-state="run"] .pill::before {
+    background: var(--teal-ink);
+    animation: pulse 1.8s ease-out infinite;
+  }
+  body[data-state="tap"] .pill { background: var(--amber); color: var(--amber-ink); border-color: transparent; }
+  body[data-state="tap"] .pill::before { background: var(--amber-ink); }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal-ink) 65%, transparent); }
+    100% { box-shadow: 0 0 0 8px transparent; }
+  }
+  .main { display: grid; gap: 14px; min-width: 0; }
+  .side, .console { min-width: 0; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .console { display: grid; gap: 12px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+  }
+  .deck, .controls { padding: 16px; }
+  body[data-state="run"] .deck { box-shadow: 0 0 0 1.5px var(--teal), var(--shadow); }
+  body[data-state="tap"] .deck { box-shadow: 0 0 0 1.5px var(--amber), var(--shadow); }
+  .deck h2, .controls h2 { margin: 0; font-size: 22px; line-height: 1.15; }
+  .controls > .hint { margin-top: 6px; }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+  .ears {
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: stretch;
+    margin-top: 12px; padding: 6px; border-radius: 20px; background: var(--chip);
+  }
+  .ear {
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    min-height: 76px; padding: 12px; border-radius: 16px; border: 2px solid transparent;
+    background: transparent; text-align: left;
+  }
+  #bl { align-items: flex-start; }
+  #br { align-items: flex-end; text-align: right; }
+  .ear.on { background: var(--panel); border-color: var(--teal); }
+  .ear:active, .preset:active, .btn:active { transform: scale(.98); }
+  .ear-k { font-size: 18px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+  .ear-role { font-size: 13px; font-weight: 700; color: var(--mut); }
+  .ear.on .ear-role { color: var(--teal); }
+  .flow { width: 36px; display: grid; place-items: center; color: var(--teal); }
+  .flow svg { width: 22px; height: 22px; display: block; transition: transform .2s; }
+  body[data-ear="right"] .flow svg { transform: scaleX(-1); }
+  .route { margin: 12px 2px; min-height: 1.35em; text-align: center; font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .meter-block { margin-top: 4px; }
+  .meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .meter-state { font-size: 13px; font-weight: 700; color: var(--mut); }
+  .meter-state::before { content: "Idle"; }
+  body[data-state="run"] .meter-state { color: var(--teal); }
+  body[data-state="run"] .meter-state::before { content: "Live"; }
+  body[data-state="tap"] .meter-state { color: var(--amber-text); }
+  body[data-state="tap"] .meter-state::before { content: "Paused"; }
+  .meter {
+    position: relative; height: 18px; border-radius: 999px; overflow: hidden;
+    background: var(--track); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .14);
+  }
+  body[data-state="run"] .meter { box-shadow: inset 0 0 0 1px var(--teal), inset 0 1px 2px rgba(0, 0, 0, .12); }
+  #lvl {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit;
+    background: linear-gradient(90deg, var(--meter), var(--meter-hot));
+    transition: width .08s linear;
+  }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 2px; }
+  .preset {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 56px; padding: 8px 4px; border-radius: 14px; border: 2px solid transparent;
+    background: var(--chip);
+  }
+  .preset .pn { font-size: 14px; font-weight: 700; line-height: 1.1; }
+  .preset .pd { font-size: 12px; font-weight: 700; color: var(--mut); font-variant-numeric: tabular-nums; }
+  .preset.on { background: var(--teal); border-color: transparent; color: var(--teal-ink); }
+  .preset.on .pd { color: var(--teal-ink); }
+  .block + .block { border-top: 1px solid var(--line); margin-top: 12px; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; }
+  .head label { font-size: 17px; font-weight: 700; }
+  output { padding: 0; border: 0; background: none; }
+  .val { font-size: 28px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val small { font-size: 14px; font-weight: 700; color: var(--mut); }
+  .hint { margin: 8px 0 0; color: var(--mut); font-size: 14.5px; line-height: 1.4; }
+  .scale { display: flex; justify-content: space-between; margin-top: -4px; font-size: 12px; font-weight: 700; color: var(--mut); }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 48px; margin: 2px 0 0;
+    background: transparent; --p: 50%; touch-action: none; cursor: pointer;
+  }
+  input[type="range"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; border-radius: 12px; }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 16px; border-radius: 999px;
+    background: linear-gradient(90deg, var(--teal) var(--p), var(--track) var(--p));
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 36px; height: 36px; margin-top: -10px; border-radius: 50%;
+    background: #fff; border: 5px solid var(--teal); box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+  }
+  input[type="range"]::-moz-range-track { height: 16px; border-radius: 999px; background: var(--track); border: 0; }
+  input[type="range"]::-moz-range-progress { height: 16px; border-radius: 999px; background: var(--teal); }
+  input[type="range"]::-moz-range-thumb {
+    width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 5px solid var(--teal);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+  }
+  .tog { display: flex; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; }
+  .tog.top { align-items: flex-start; padding: 6px 0; }
+  .tog.top .sw { margin-top: 2px; }
+  .voice-tog { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+  .tog-copy { display: grid; gap: 2px; min-width: 0; }
+  .tog-copy b { font-size: 16px; font-weight: 700; }
+  .tog-copy small, .sum small { font-weight: 500; color: var(--mut); line-height: 1.35; }
+  .tog-copy small { font-size: 13.5px; }
+  .sw {
+    -webkit-appearance: none; appearance: none; flex: none; width: 52px; height: 32px; margin: 0;
+    border: 0; border-radius: 999px; background: var(--track); position: relative; cursor: pointer;
+  }
+  .sw::after {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: transform .2s;
+  }
+  .sw:checked { background: var(--teal); }
+  .sw:checked::after { transform: translateX(20px); }
+  .fold { padding: 0 16px; scroll-margin-bottom: calc(var(--dock-space) + 12px); }
+  @media (max-width: 879px) {
+    .wrap, .main, .side { gap: 10px; }
+    .deck, .controls { padding: 14px 14px 12px; }
+    .deck h2 { font-size: 20px; }
+    .ears { margin-top: 8px; }
+    .ear { min-height: 68px; padding: 10px 12px; }
+    .route { margin: 8px 2px 6px; }
+    .meter-head { margin-bottom: 6px; }
+    .presets { margin: 8px 0 0; }
+    .preset { min-height: 52px; }
+    .head { margin-top: 8px; }
+    .hint { margin-top: 4px; }
+    .block + .block { margin-top: 4px; }
+    .val { font-size: 26px; }
+    #go { min-height: 64px; font-size: 19px; }
+    .dock { gap: 8px; padding-top: 10px; }
+    .tog.gate { min-height: 48px; }
+  }
+  .fold > summary {
+    list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 72px; padding: 12px 0; cursor: pointer;
+  }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::after {
+    content: ""; flex: none; width: 10px; height: 10px; margin-bottom: 4px;
+    border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor;
+    transform: rotate(45deg); transition: transform .2s;
+  }
+  .fold[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .fold[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; margin-bottom: 0; }
+  .sum { display: grid; gap: 2px; min-width: 0; }
+  .sum strong { font-size: 17px; font-weight: 700; }
+  .sum small { font-size: 14px; }
+  .in { display: grid; gap: 12px; padding: 0 0 16px; }
+  .callout {
+    margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--info-bg);
+    color: var(--ink); font-weight: 700; font-size: 15px; line-height: 1.35;
+  }
+  .field { display: grid; gap: 8px; font-size: 15px; font-weight: 700; }
+  select {
+    width: 100%; min-height: 52px; padding: 12px 42px 12px 14px; border-radius: 14px;
+    border: 1.5px solid var(--line); background-color: var(--chip); font-size: 16px; font-weight: 600;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%230e242c' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 14px center;
+  }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn {
+    width: 100%; min-height: 52px; padding: 12px 14px; border-radius: 14px;
+    border: 1.5px solid var(--line); background: var(--chip); font-weight: 700; font-size: 16px;
+  }
+  .btn.emphasis { background: transparent; border-color: var(--teal); color: var(--teal); }
+  .btn.warn { background: var(--warn-bg); border-color: var(--amber-text); }
+  .tips { margin: 0; padding-left: 1.15em; display: grid; gap: 10px; }
+  .tips li { padding-left: 2px; font-size: 15px; line-height: 1.4; }
+  .tips li::marker { color: var(--teal); }
+  #dstat { margin: 0; color: var(--mut); font-size: 14.5px; line-height: 1.4; }
+  .compass {
+    position: relative; width: min(220px, 100%); aspect-ratio: 1; margin: 2px auto;
+    border-radius: 50%; background: var(--chip); box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .compass.lock { box-shadow: inset 0 0 0 1.5px var(--line), 0 0 0 3px var(--teal); }
+  .cpt {
+    position: absolute; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--mut);
+  }
+  .cpt.n { top: 8px; left: 50%; transform: translateX(-50%); }
+  .cpt.s { bottom: 8px; left: 50%; transform: translateX(-50%); }
+  .cpt.e { right: 8px; top: 50%; transform: translateY(-50%); }
+  .cpt.w { left: 8px; top: 50%; transform: translateY(-50%); }
+  #ring {
+    position: absolute; inset: 18%; border-radius: 50%; border: 2px dashed var(--teal);
+    opacity: .35; pointer-events: none;
+  }
+  #arrow { position: absolute; inset: 0; }
+  #arrow svg {
+    position: absolute; left: 50%; top: -12px; width: 26px; height: 26px; margin-left: -13px; fill: var(--teal);
+  }
+  #fstat {
+    margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--info-bg);
+    color: var(--ink); font-weight: 700; font-size: 15px; line-height: 1.35;
+  }
+  #fstat:empty { display: none; }
+  #fstat.lock { background: var(--teal); color: var(--teal-ink); }
+  .dock {
+    position: fixed; z-index: 30; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: min(520px, 100%); display: grid; gap: 10px;
+    padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-top: 1px solid var(--line); box-shadow: var(--dock-shadow);
+  }
+  #stat, #err {
+    margin: 0; padding: 10px 12px; border-radius: 14px; font-size: 14.5px; font-weight: 700;
+    line-height: 1.35; display: flex; gap: 10px; align-items: flex-start;
+  }
+  #stat { background: var(--info-bg); color: var(--ink); }
+  #stat.warn { background: var(--warn-bg); }
+  #err { background: var(--err-bg); color: var(--err-ink); }
+  #stat::before, #err::before {
+    content: ""; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; flex: none; background: var(--teal);
+  }
+  #stat.warn::before { background: var(--amber-text); }
+  #err::before { background: var(--stop); }
+  #stat:empty, #err:empty { display: none; }
+  [hidden] { display: none !important; }
+  #go {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    width: 100%; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 18px;
+    background: var(--teal); color: var(--teal-ink); font-weight: 700; font-size: 20px;
+    letter-spacing: -.02em; box-shadow: 0 8px 20px rgba(10, 107, 114, .28);
+  }
+  #go::before {
+    content: ""; width: 0; height: 0; border-style: solid; border-width: 7px 0 7px 13px;
+    border-color: transparent transparent transparent currentColor;
+  }
+  #go.run { background: var(--stop); color: var(--on-stop); box-shadow: 0 8px 20px rgba(161, 29, 24, .25); }
+  #go.run::before { width: 13px; height: 13px; border: 0; background: currentColor; border-radius: 2px; }
+  #go.tap { background: var(--amber); color: var(--amber-ink); box-shadow: 0 8px 20px rgba(240, 162, 2, .3); }
+  #go.tap::before {
+    width: 16px; height: 16px; border: 2.5px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; background: transparent; transform: rotate(-40deg);
+  }
+  #go:active { transform: scale(.985); }
+  #flash {
+    position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0;
+    display: flex; align-items: center; padding: 28px; font-size: 22px; font-weight: 700;
+    letter-spacing: -.02em; color: #fff; transition: opacity .35s;
+  }
+  #flash.l { background: linear-gradient(90deg, rgba(10, 90, 180, .78), rgba(10, 90, 180, 0) 68%); justify-content: flex-start; }
+  #flash.r { background: linear-gradient(270deg, rgba(10, 90, 180, .78), rgba(10, 90, 180, 0) 68%); justify-content: flex-end; }
+  #flash.show { opacity: 1; transition: none; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  #stat, #err, .route, .hint, .tips, .tag, .sum small { overflow-wrap: break-word; }
+  @media (hover: hover) and (pointer: fine) {
+    .ear:not(.on):hover, .preset:not(.on):hover, .btn:hover { background: color-mix(in srgb, var(--panel) 72%, var(--chip)); }
+    .btn.emphasis:hover { background: var(--glow); }
+    #go:hover { filter: brightness(1.04); }
+  }
+  @media (min-width: 880px) {
+    :root { --dock-space: 0px; }
+    body { padding: max(28px, env(safe-area-inset-top)) 0 max(32px, env(safe-area-inset-bottom)); }
+    .wrap { width: min(1080px, 100%); padding: 0 32px; gap: 18px; }
+    .main { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+    .side { position: sticky; top: 24px; gap: 16px; }
+    .dock {
+      position: static; left: auto; bottom: auto; transform: none; width: auto;
+      padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 22px;
+      box-shadow: var(--shadow); backdrop-filter: none; -webkit-backdrop-filter: none;
+    }
+    html { scroll-padding-bottom: 24px; }
+  }
+  @media (max-width: 879px) and (max-height: 480px) and (orientation: landscape) {
+    :root { --dock-space: 0px; }
+    .dock {
+      position: static; left: auto; transform: none; width: auto; border-radius: 22px;
+      background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow);
+      backdrop-filter: none; -webkit-backdrop-filter: none;
+      padding: 12px;
+    }
+  }
+  @media (max-width: 340px) {
+    h1 { font-size: 22px; }
+    .logo { width: 34px; }
+    .val { font-size: 24px; }
+    .ear { padding: 10px; min-height: 68px; }
+    .ear-k { font-size: 16px; }
+  }
+  @media (prefers-contrast: more) {
+    .card, .btn, select, .ear.on, .preset, .dock { border-color: var(--ink); }
+  }
+  @media (forced-colors: active) {
+    .card, .dock, .btn, .ear, .preset, #go, .pill, select, .sw { border: 1px solid ButtonText; }
+    #lvl { background: Highlight; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 879px) {
+    .deck, .controls { padding: 12px 14px 10px; }
+    .ear { min-height: 64px; }
+    .route { margin: 6px 2px 4px; }
+    .meter { height: 14px; }
+    .meter-head { margin-bottom: 4px; }
+    .presets { margin-top: 6px; }
+    .hint { margin-top: 2px; }
+    .head { margin-top: 6px; }
+    #go { min-height: 64px; }
+    .dock { gap: 8px; padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    .compass { width: min(180px, 100%); scroll-margin-top: 12px; scroll-margin-bottom: calc(var(--dock-space) + 28px); }
+  }
+  @media (prefers-color-scheme: dark) {
+    select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23e7f4f2' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    }
+  }
 </style>
 </head>
 <body>
 <div id="flash" aria-live="assertive"></div>
-<label class="hidden"><input type="checkbox" switch id="hs"></label>
+<label class="sr-only" aria-hidden="true"><input type="checkbox" switch id="hs" tabindex="-1"></label>
 <div class="wrap">
   <header class="top">
-    <svg class="logo" viewBox="0 0 46 30" aria-hidden="true"><path d="M6 25C9 5 37 5 40 25" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="6" cy="25" r="4" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="40" cy="25" r="4" fill="currentColor"/></svg>
-    <div><h1>EarBridge</h1><p class="tag">Hear your surroundings in your good ear.</p></div>
-    <span class="pill" id="pill">Idle</span>
+    <div class="brand-row">
+      <svg class="logo" viewBox="0 0 46 30" aria-hidden="true"><path d="M6 25C9 5 37 5 40 25" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="6" cy="25" r="4" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="40" cy="25" r="4" fill="currentColor"/></svg>
+      <h1>EarBridge</h1>
+      <span class="pill" id="pill">Idle</span>
+    </div>
+    <p class="tag">Hear your surroundings in your good ear.</p>
   </header>
-
-  <section class="stage" aria-label="Listening">
-    <button id="bl" class="ear on" type="button">Left ear</button>
-    <button id="br" class="ear" type="button">Right ear</button>
-    <div class="dial">
-      <div class="half L"></div><div class="half R"></div>
-      <div class="bar"><div id="lvl"></div></div>
-      <div class="side sL"><b>Left</b><span class="t"></span></div>
-      <div class="side sR"><b>Right</b><span class="t"></span></div>
-      <div id="ring" aria-hidden="true"><div id="arrow"><svg viewBox="0 0 24 24"><path d="M12 2l9 19-9-5-9 5z"/></svg></div></div>
-      <button id="go" type="button">Start listening</button>
+  <main class="main">
+    <div class="side">
+      <section class="stage card deck" aria-label="Listening">
+        <h2 id="ear-q">Which ear can't hear?</h2>
+        <div class="ears">
+          <button id="bl" class="ear on" type="button" aria-pressed="true">
+            <span class="ear-k">Left ear</span>
+            <span class="ear-role">Deaf side</span>
+          </button>
+          <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <button id="br" class="ear" type="button" aria-pressed="false">
+            <span class="ear-k">Right ear</span>
+            <span class="ear-role">Good ear</span>
+          </button>
+        </div>
+        <p id="side" class="route"></p>
+        <div class="meter-block">
+          <div class="meter-head">
+            <span class="kicker">Activity</span>
+            <span class="meter-state" aria-hidden="true"></span>
+          </div>
+          <div class="meter" aria-hidden="true"><div id="lvl"></div></div>
+        </div>
+      </section>
+      <section class="dock" aria-label="Start and stop">
+        <div id="stat" role="status"></div>
+        <div id="err" role="alert"></div>
+        <button class="btn warn" id="force" type="button" hidden>My earbuds are connected. Start anyway</button>
+        <label class="tog gate top">
+          <input type="checkbox" id="hp" class="sw">
+          <span class="tog-copy"><b>Earbuds are in</b><small>Required before you start.</small></span>
+        </label>
+        <button id="go" type="button">Start listening</button>
+      </section>
     </div>
-    <p class="ask">Which ear can't hear?</p>
-    <p id="side"></p>
-    <label class="tog gate"><input type="checkbox" id="hp" class="sw"><span>I am wearing earbuds or headphones. This avoids loud feedback.</span></label>
-    <div id="stat" role="status" aria-live="polite"></div>
-    <div id="err" role="alert"></div>
-    <button class="btn" id="force" type="button" hidden>My earbuds are connected. Start anyway</button>
-  </section>
-
-  <section class="console">
-    <div class="grp">
-      <div class="head"><label for="gain">Volume boost</label><output class="val">+<span id="gv">12</span> dB</output></div>
-      <input type="range" id="gain" min="0" max="24" step="1" value="12">
-      <p class="hint">Above +18 dB also raises whatever noise is left. Moving the phone closer to the person works better than a huge boost.</p>
-      <label class="tog"><input type="checkbox" id="voice" class="sw" checked><span>Voice focus (clearer speech)</span></label>
-    </div>
-
-    <div class="grp">
-      <div class="head"><label for="nr">Noise cleanup</label><output class="val"><span id="nv">5</span><small> / 10</small></output></div>
-      <input type="range" id="nr" min="0" max="10" step="1" value="5">
-      <p class="hint">Turns down steady noise (fans, traffic, hiss) and the delayed echo leaking from your earbuds, then opens back up when someone talks. Start at 5. Higher is stronger in a loud place. 0 turns cleanup off. Squeal protection stays on.</p>
-    </div>
-
-    <div class="grp">
-      <h2>Find the voice</h2>
-      <p class="hint">Hold the phone upright at your chest and turn slowly in a full circle while the person talks. The arrow on the dial then points to the voice, and you hear two quick ticks when you face it.</p>
-      <button class="btn" id="find" type="button">Find the voice</button>
-      <p class="hint" id="fstat"></p>
-    </div>
-
-    <details class="grp">
-      <summary>Deaf-side alert (experimental)</summary>
-      <div class="in">
-        <label class="tog"><input type="checkbox" id="dir" class="sw"><span>Alert me when a new sound starts on my deaf side</span></label>
-        <label class="tog"><input type="checkbox" id="tick" class="sw" checked><span>Soft tick in my good ear</span></label>
-        <div class="two"><button class="btn" id="cal" type="button">Calibrate</button><button class="btn" id="test" type="button">Test alert</button></div>
-        <p id="dstat">Start listening, then tap Calibrate and clap or talk on your deaf side.</p>
+    <section class="console" aria-label="Sound controls">
+      <div class="card controls">
+        <h2>Live sound</h2>
+        <div class="presets" role="group" aria-label="Listening presets">
+          <button type="button" class="preset" data-gain="8" data-nr="3" aria-pressed="false" aria-label="Quiet, boost plus 8 decibels, noise cleanup 3">
+            <span class="pn">Quiet</span><span class="pd">+8 · 3</span>
+          </button>
+          <button type="button" class="preset" data-gain="12" data-nr="5" aria-pressed="false" aria-label="Talk, boost plus 12 decibels, noise cleanup 5">
+            <span class="pn">Talk</span><span class="pd">+12 · 5</span>
+          </button>
+          <button type="button" class="preset" data-gain="14" data-nr="8" aria-pressed="false" aria-label="Loud, boost plus 14 decibels, noise cleanup 8">
+            <span class="pn">Loud</span><span class="pd">+14 · 8</span>
+          </button>
+        </div>
+        <div class="block">
+          <div class="head"><label for="gain">Boost</label><output class="val">+<span id="gv">12</span><small> dB</small></output></div>
+          <input type="range" id="gain" min="0" max="24" step="1" value="12" aria-valuetext="+12 decibels" aria-describedby="gain-hint">
+          <div class="scale" aria-hidden="true"><span>0</span><span>+24</span></div>
+          <p class="hint" id="gain-hint">Above +18 dB, move the phone closer.</p>
+        </div>
+        <div class="block">
+          <div class="head"><label for="nr">Noise cleanup</label><output class="val"><span id="nv">5</span><small> / 10</small></output></div>
+          <input type="range" id="nr" min="0" max="10" step="1" value="5" aria-valuetext="5 of 10" aria-describedby="nr-hint">
+          <div class="scale" aria-hidden="true"><span>Off</span><span>Strong</span></div>
+          <p class="hint" id="nr-hint">Start at 5. Higher in a loud room. 0 is off. Squeal protection stays on.</p>
+        </div>
+        <label class="tog voice-tog">
+          <input type="checkbox" id="voice" class="sw" checked>
+          <span class="tog-copy"><b>Voice focus</b><small>Clearer speech. Turn off to hear the room more naturally.</small></span>
+        </label>
       </div>
-    </details>
 
-    <details class="grp">
-      <summary>Microphone and filter</summary>
-      <div class="in">
-        <select id="mic" aria-label="Microphone"><option value="">Default (start once to list)</option></select>
-        <p class="hint">Pick the iPhone microphone, not your earbuds. Earbud mics make sound worse.</p>
-        <label class="tog"><input type="checkbox" id="sys" class="sw"><span>Also try the phone's own noise filter (restart to apply, may lower quality)</span></label>
-      </div>
-    </details>
+      <details class="card fold">
+        <summary><span class="sum"><strong>Find the voice</strong><small>Turn in a circle. An arrow points toward them.</small></span></summary>
+        <div class="in">
+          <p class="hint">Hold the phone upright at your chest and turn slowly in a full circle while the person talks. The arrow then points to the voice, and you hear two quick ticks when you face it.</p>
+          <button class="btn emphasis" id="find" type="button">Find the voice</button>
+          <div class="compass" aria-hidden="true">
+            <span class="cpt n">Ahead</span>
+            <span class="cpt e">Right</span>
+            <span class="cpt s">Behind</span>
+            <span class="cpt w">Left</span>
+            <div id="ring"><div id="arrow"><svg viewBox="0 0 24 24"><path d="M12 2l9 19-9-5-9 5z"/></svg></div></div>
+          </div>
+          <p id="fstat"></p>
+        </div>
+      </details>
 
-    <details class="grp">
-      <summary>Good to know</summary>
-      <div class="in">
-        <p class="hint">Keep this screen open while listening and point the phone mic toward the people you want to hear. If the earbuds leak, hold the phone a little away from them.</p>
-        <p class="hint">If a call or alert interrupts, EarBridge resumes by itself. If it cannot, tap the orange button.</p>
-        <p class="hint">For music, calls and videos: Settings &gt; Accessibility &gt; Audio &amp; Visual, turn on Mono Audio and slide Balance to your good ear.</p>
-        <p class="hint">Start with low volume and raise it slowly. Your settings are remembered.</p>
-      </div>
-    </details>
-  </section>
+      <details class="card fold">
+        <summary><span class="sum"><strong>Deaf-side alert</strong><small>Experimental. Tick and screen glow for a new sound.</small></span></summary>
+        <div class="in">
+          <label class="tog top"><input type="checkbox" id="dir" class="sw"><span>Alert me when a new sound starts on my deaf side</span></label>
+          <label class="tog"><input type="checkbox" id="tick" class="sw" checked><span>Soft tick in my good ear</span></label>
+          <div class="two"><button class="btn" id="cal" type="button">Calibrate</button><button class="btn" id="test" type="button">Test alert</button></div>
+          <p id="dstat">Start listening, then tap Calibrate and clap or talk on your deaf side.</p>
+        </div>
+      </details>
+
+      <details class="card fold">
+        <summary><span class="sum"><strong>Microphone and filter</strong><small>Use the phone mic, not your earbuds.</small></span></summary>
+        <div class="in">
+          <p class="callout">Pick the phone's microphone, not your earbuds. Earbud mics make sound worse.</p>
+          <label class="field" for="mic">Microphone
+            <select id="mic"><option value="">Default (start once to list)</option></select>
+          </label>
+          <label class="tog top"><input type="checkbox" id="sys" class="sw"><span>Also try the phone's own noise filter (restart to apply, may lower quality)</span></label>
+        </div>
+      </details>
+
+      <details class="card fold">
+        <summary><span class="sum"><strong>Good to know</strong><small>Setup, interruptions, and safe volume.</small></span></summary>
+        <div class="in">
+          <ul class="tips">
+            <li>Keep this screen open while listening and point the phone mic toward the people you want to hear. If the earbuds leak, hold the phone a little away from them.</li>
+            <li>If a call or alert interrupts, EarBridge resumes by itself. If it cannot, tap the orange button.</li>
+            <li>For music, calls and videos: Settings &gt; Accessibility &gt; Audio &amp; Visual, turn on Mono Audio and slide Balance to your good ear.</li>
+            <li>Start with low volume and raise it slowly. Your settings are remembered.</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+  </main>
 </div>
+<noscript><p class="callout" style="margin:16px">EarBridge needs JavaScript to listen through the microphone.</p></noscript>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -215,7 +563,11 @@ let hpOverride = false, hpMode = '', lastHpCheck = 0;
 let deafSign = 0; // +1 means the deaf side is the left mic channel, -1 the right
 try { deafSign = +localStorage.getItem('eb_sign') || 0; } catch (e) {}
 
-function setStat(t) { $('stat').textContent = t || ''; }
+function setStat(t) {
+  const el = $('stat');
+  el.textContent = t || '';
+  el.classList.toggle('warn', !!t && t.indexOf('Volume lowered') === 0);
+}
 
 // Remember settings between visits
 function saveSet() {
@@ -240,8 +592,15 @@ function loadSet() {
 
 function setSide(left) {
   deafLeft = left;
+  document.body.dataset.ear = left ? 'left' : 'right';
   $('bl').classList.toggle('on', left);
   $('br').classList.toggle('on', !left);
+  $('bl').setAttribute('aria-pressed', left ? 'true' : 'false');
+  $('br').setAttribute('aria-pressed', left ? 'false' : 'true');
+  const blRole = $('bl').querySelector('.ear-role');
+  const brRole = $('br').querySelector('.ear-role');
+  if (blRole) blRole.textContent = left ? 'Deaf side' : 'Good ear';
+  if (brRole) brRole.textContent = left ? 'Good ear' : 'Deaf side';
   $('side').textContent = 'Sound plays only in your ' + (left ? 'right' : 'left') + ' earbud.';
   if (n.pan) n.pan.pan.value = left ? 1 : -1;
 }
@@ -278,6 +637,8 @@ function pushDSP() {
 function applyAudio() {
   $('gv').textContent = $('gain').value;
   $('nv').textContent = $('nr').value;
+  $('gain').setAttribute('aria-valuetext', '+' + $('gain').value + ' decibels');
+  $('nr').setAttribute('aria-valuetext', $('nr').value + ' of 10');
   saveSet();
   if (!n.peak || !ctx) return;
   const t = ctx.currentTime;
@@ -290,8 +651,7 @@ $('gain').oninput = applyAudio;
 $('nr').oninput = applyAudio;
 $('voice').onchange = applyAudio;
 $('tick').onchange = saveSet;
-$('gv').textContent = $('gain').value;
-$('nv').textContent = $('nr').value;
+applyAudio();
 
 async function getStream(deviceId) {
   // echoCancellation and autoGainControl stay off. On phones, turning them on
@@ -735,22 +1095,36 @@ async function askOrientation() {
   window.addEventListener('deviceorientationabsolute', onOrient, true);
   return true;
 }
+function setFStat(t, lock) {
+  const el = $('fstat');
+  el.textContent = t || '';
+  el.classList.toggle('lock', !!lock);
+  const compass = document.querySelector('.compass');
+  if (compass) compass.classList.toggle('lock', !!lock);
+}
 function endFind(msg) {
   find = { state: 'idle' };
   $('find').textContent = 'Find the voice';
   $('ring').style.opacity = '.3';
   $('arrow').style.transform = 'rotate(0deg)';
-  $('fstat').textContent = msg || '';
+  setFStat(msg || '');
 }
 $('find').onclick = async () => {
   if (find.state === 'sweep' || find.state === 'guide') { endFind('Stopped.'); return; }
-  if (!running || !n.fa) { $('fstat').textContent = 'Start listening first.'; return; }
+  if (!running || !n.fa) { setFStat('Start listening first.'); return; }
   const ok = await askOrientation();
-  if (!ok) { $('fstat').textContent = 'Compass access is needed. Allow Motion and Orientation access, then try again.'; return; }
+  if (!ok) { setFStat('Compass access is needed. Allow Motion and Orientation access, then try again.'); return; }
   heading = null;
   find = { state: 'sweep', t0: performance.now(), sum: new Float64Array(18), cnt: new Uint16Array(18), bearing: 0, lastAlign: 0 };
   $('find').textContent = 'Stop';
-  $('fstat').textContent = 'Hold the phone upright at your chest. Turn slowly in a full circle while the person keeps talking.';
+  setFStat('Hold the phone upright at your chest. Turn slowly in a full circle while the person keeps talking.');
+  const panel = $('find').closest('details');
+  if (panel) panel.open = true;
+  const compass = document.querySelector('.compass');
+  if (compass) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    compass.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }
 };
 function finishSweep(cov) {
   if (cov < 10) return endFind('Not enough of the circle was covered. Try again while the person keeps talking.');
@@ -774,7 +1148,7 @@ function finishSweep(cov) {
 function findStep(above, now) {
   if (find.state === 'idle') return;
   if (heading === null) {
-    if (now - find.t0 > 3000) $('fstat').textContent = 'No compass reading yet. Check that Motion access is allowed and move the phone a little.';
+    if (now - find.t0 > 3000) setFStat('No compass reading yet. Check that Motion access is allowed and move the phone a little.');
     return;
   }
   if (find.state === 'sweep') {
@@ -787,7 +1161,7 @@ function findStep(above, now) {
     }
     let cov = 0; for (let i = 0; i < 18; i++) if (find.cnt[i] >= 3) cov++;
     const el = (now - find.t0) / 1000;
-    $('fstat').textContent = 'Keep turning slowly... ' + Math.round(cov / 18 * 100) + '% covered';
+    setFStat('Keep turning slowly... ' + Math.round(cov / 18 * 100) + '% covered');
     if ((cov >= 16 && el >= 6) || el > 20) finishSweep(cov);
     return;
   }
@@ -801,7 +1175,7 @@ function findStep(above, now) {
     t = (a > 150 ? 'Behind you' : (rel > 0 ? 'On your right' : 'On your left')) + ', about ' + Math.round(a) + ' degrees (' + hr + " o'clock)";
     if ((rel > 0 && !deafLeft) || (rel < 0 && deafLeft)) t += '. That is your deaf side.';
   }
-  $('fstat').textContent = t;
+  setFStat(t, a < 15);
   if (a < 15 && now - find.lastAlign > 1500) { find.lastAlign = now; beep(2400, 2); }
 }
 
@@ -829,11 +1203,33 @@ document.addEventListener('visibilitychange', async () => {
   }
   new MutationObserver(sync).observe(go, { attributes: true, attributeFilter: ['class'] });
   sync();
-  ['gain', 'nr'].forEach(function (id) {
-    var e = document.getElementById(id);
-    function f() { e.style.setProperty('--p', ((e.value - e.min) / (e.max - e.min) * 100) + '%'); }
-    e.addEventListener('input', f); f();
+
+  var gain = document.getElementById('gain');
+  var nr = document.getElementById('nr');
+  function fill(e) {
+    e.style.setProperty('--p', ((e.value - e.min) / (e.max - e.min) * 100) + '%');
+  }
+  var presets = Array.prototype.slice.call(document.querySelectorAll('.preset'));
+  function markPreset() {
+    presets.forEach(function (b) {
+      var on = +b.getAttribute('data-gain') === +gain.value && +b.getAttribute('data-nr') === +nr.value;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  [gain, nr].forEach(function (e) {
+    e.addEventListener('input', function () { fill(e); markPreset(); });
+    fill(e);
   });
+  presets.forEach(function (b) {
+    b.addEventListener('click', function () {
+      gain.value = b.getAttribute('data-gain');
+      nr.value = b.getAttribute('data-nr');
+      gain.dispatchEvent(new Event('input', { bubbles: true }));
+      nr.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  markPreset();
 })();
 </script>
 </body>
