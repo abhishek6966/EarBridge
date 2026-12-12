@@ -307,5 +307,13 @@ test('page scripts parse and the capture path stays off call processing', () => 
   assert.match(html, /autoGainControl:\s*false/);
   assert.match(html, /nr-core\.js/);
   assert.equal(html.includes('createDynamicsCompressor'), false);
+  const ids = [
+    'flash', 'hs', 'pill', 'bl', 'br', 'lvl', 'ring', 'arrow', 'go', 'side',
+    'hp', 'stat', 'err', 'force', 'gain', 'gv', 'voice', 'nr', 'nv', 'find',
+    'fstat', 'dir', 'tick', 'cal', 'test', 'dstat', 'mic', 'sys'
+  ];
+  for (const id of ids) {
+    assert.match(html, new RegExp('id="' + id + '"'), 'missing #' + id);
+  }
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'nr-core.js'), 'utf8'), { filename: 'nr-core.js' });
 });
